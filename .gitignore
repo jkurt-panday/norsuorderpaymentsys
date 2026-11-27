@@ -62,16 +62,3 @@ HANDOFF.md
 **/.agent/
 **/.agents/
 
-# AI assistant instruction files
-AGENTS.md
-Agents.md
-CLAUDE.md
-CODEX.md
-GEMINI.md
-.ai.md
-**/AGENTS.md
-**/Agents.md
-**/CLAUDE.md
-**/CODEX.md
-**/GEMINI.md
-**/.ai.md
