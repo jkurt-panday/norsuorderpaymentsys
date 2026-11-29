@@ -928,7 +928,7 @@ class LedgerController extends Controller
         }
 
         $newStudent = $data['new_student'];
-        $student = Student::create([
+        $student = Student::canonicalFirstOrCreate([
             'student_number' => filled($newStudent['student_number'] ?? null)
                 ? trim((string) $newStudent['student_number'])
                 : null,

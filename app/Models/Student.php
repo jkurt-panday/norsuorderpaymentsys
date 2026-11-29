@@ -25,6 +25,81 @@ class Student extends Model
         'contact_num',
     ];
 
+    protected static function booted(): void
+    {
+        static::saving(function (Student $student): void {
+            $student->first_name = self::normalizeNamePart($student->first_name);
+            $student->last_name = self::normalizeNamePart($student->last_name);
+            $student->middle_name = self::normalizeMiddleInitial($student->middle_name);
+        });
+    }
+
+    /**
+     * Find a canonical student by student number or normalized name, then create it.
+     * Name fields are stored in uppercase so display/search values stay consistent.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function canonicalFirstOrCreate(array $attributes): self
+    {
+        $attributes = self::canonicalAttributes($attributes);
+        $studentNumber = $attributes['student_number'] ?? null;
+
+        $student = null;
+        if (filled($studentNumber)) {
+            $student = self::query()->where('student_number', $studentNumber)->first();
+
+            // A number match is authoritative. Do not create a second profile,
+            // even when the submitted name has different casing.
+            if ($student !== null) {
+                return $student;
+            }
+        }
+
+        if ($student === null && $attributes['first_name'] !== '' && $attributes['last_name'] !== '') {
+            $student = self::query()
+                ->whereRaw('LOWER(first_name) = ?', [strtolower($attributes['first_name'])])
+                ->whereRaw('LOWER(last_name) = ?', [strtolower($attributes['last_name'])])
+                ->get()
+                ->first(fn (self $candidate): bool => self::sameMiddleName(
+                    $candidate->middle_name,
+                    $attributes['middle_name'] ?? null,
+                ));
+        }
+
+        if ($student !== null) {
+            return $student;
+        }
+
+        return self::query()->create($attributes);
+    }
+
+    /** @param array<string, mixed> $attributes
+     *  @return array<string, mixed>
+     */
+    public static function canonicalAttributes(array $attributes): array
+    {
+        $attributes['first_name'] = self::normalizeNamePart((string) ($attributes['first_name'] ?? ''));
+        $attributes['last_name'] = self::normalizeNamePart((string) ($attributes['last_name'] ?? ''));
+        $attributes['middle_name'] = self::normalizeMiddleInitial($attributes['middle_name'] ?? null);
+
+        if (array_key_exists('student_number', $attributes) && filled($attributes['student_number'])) {
+            $attributes['student_number'] = trim((string) $attributes['student_number']);
+        }
+
+        return $attributes;
+    }
+
+    private static function normalizeNamePart(string $value): string
+    {
+        return Str::upper(Str::squish($value));
+    }
+
+    private static function sameMiddleName(?string $left, ?string $right): bool
+    {
+        return self::normalizeMiddleInitial($left) === self::normalizeMiddleInitial($right);
+    }
+
     /** @return HasMany<GraduateLedger, $this> */
     public function graduateLedgers(): HasMany
     {
