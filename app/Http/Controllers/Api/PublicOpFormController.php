@@ -10,6 +10,7 @@ use App\Models\Course;
 use App\Models\FormInput;
 use App\Models\Membership;
 use App\Models\PaymentDetailOption;
+use App\Models\PositionDesignation;
 use App\Models\Student;
 use App\Services\FileUploadService;
 use App\Services\ReceiptPDFService;
@@ -40,6 +41,7 @@ class PublicOpFormController extends Controller
                 'courses'        => Course::query()->publicAvailable()->orderBy('course_desc')->get(['id', 'course_desc', 'course_code']),
                 'academicTerms'  => AcademicTerm::query()->orderBy('school_year', 'desc')->get(['id', 'school_year', 'semester']),
                 'collegeOffices' => CollegeOffice::query()->orderBy('name')->get(['id', 'name']),
+                'positionDesignations' => PositionDesignation::query()->orderBy('name')->get(['id', 'name']),
             ],
         ]);
     }

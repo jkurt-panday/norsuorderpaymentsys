@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\PublicOpFormController;
 use App\Http\Controllers\Api\SupportingDocumentController;
 use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\CollegeOfficeController;
+use App\Http\Controllers\PositionDesignationController;
 use App\Http\Controllers\Api\StaffRequestController;
 use Illuminate\Support\Facades\Route;
 
@@ -81,6 +82,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('/college-offices', [CollegeOfficeController::class, 'store'])
             ->middleware('throttle:public-form')
             ->name('college-offices.store');
+
+        Route::post('/position-designations', [PositionDesignationController::class, 'store'])
+            ->middleware('throttle:public-form')
+            ->name('position-designations.store');
     });
 
     // ── Authenticated ─────────────────────────────────────────────────────────
@@ -153,7 +158,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         // ── Master data ───────────────────────────────────────────────────────
         Route::middleware('staff')->group(function () {
-            foreach (['memberships', 'payment-options', 'bank-accounts', 'uacs', 'authorized-officials', 'courses', 'academic-terms', 'college-offices'] as $resource) {
+            foreach (['memberships', 'payment-options', 'bank-accounts', 'uacs', 'authorized-officials', 'courses', 'academic-terms', 'college-offices', 'position-designations'] as $resource) {
                 Route::get('/'.$resource, [MasterDataController::class, 'index'])->defaults('resource', $resource)->name($resource.'.index');
                 Route::post('/'.$resource, [MasterDataController::class, 'store'])->defaults('resource', $resource)->name($resource.'.store');
                 Route::put('/'.$resource.'/{id}', [MasterDataController::class, 'update'])->defaults('resource', $resource)->name($resource.'.update');

@@ -11,6 +11,7 @@ use App\Models\CollegeOffice;
 use App\Models\Courses;
 use App\Models\Membership;
 use App\Models\PaymentDetailOption;
+use App\Models\PositionDesignation;
 use App\Models\UACS;
 use App\Services\UACSService;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +33,7 @@ class MasterDataController extends Controller
         'courses' => Courses::class,
         'academic-terms' => AcademicTerm::class,
         'college-offices' => CollegeOffice::class,
+        'position-designations' => PositionDesignation::class,
     ];
 
     public function index(Request $request): JsonResponse
@@ -170,6 +172,7 @@ class MasterDataController extends Controller
             'courses' => ['course_code' => ['required', 'string', 'max:20', ...$unique('courses', 'course_code')], 'course_desc' => ['required', 'string', 'max:255'], 'course_college' => ['required', Rule::in(['Graduate School', 'School of Law'])]],
             'academic-terms' => ['school_year' => ['required', 'string', 'max:20'], 'semester' => ['required', Rule::in(['First Semester', 'Second Semester', 'Summer'])]],
             'college-offices' => ['name' => ['required', 'string', 'max:255', ...$unique('college_offices', 'name')]],
+            'position-designations' => ['name' => ['required', 'string', 'max:255', ...$unique('position_designations', 'name')]],
         };
     }
 
@@ -185,6 +188,7 @@ class MasterDataController extends Controller
             'courses' => ['course_code', 'course_desc', 'course_college'],
             'academic-terms' => ['school_year', 'semester'],
             'college-offices' => ['name'],
+            'position-designations' => ['name'],
             default => [],
         };
     }
