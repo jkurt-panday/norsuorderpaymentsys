@@ -208,6 +208,7 @@ class StaffRequestController extends Controller
             'staffInput.bankAccount',
             'staffInput.uacs',
             'staffInput.referenceDocument',
+            'note',
         ]);
         $formInput->student?->append('full_name');
 
@@ -438,6 +439,25 @@ class StaffRequestController extends Controller
 
             return response()->json(['message' => 'Failed to update request details.'], 500);
         }
+    }
+
+    // ── Request note ─────────────────────────────────────────────────────────
+
+    public function updateNote(Request $request, FormInput $formInput): JsonResponse
+    {
+        $validated = $request->validate(['note' => ['nullable', 'string', 'max:10000']]);
+        $note = DB::transaction(function () use ($validated, $formInput) {
+            $locked = FormInput::query()->lockForUpdate()->findOrFail($formInput->id);
+            $record = $locked->note()->first();
+            if ($record) {
+                $record->update(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null]);
+            } else {
+                $record = $locked->note()->create(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null, 'source_text' => null]);
+            }
+            return $record->fresh();
+        });
+
+        return response()->json(['message' => 'Request note updated successfully.', 'data' => ['form_input_id' => $formInput->id, 'note' => $note]]);
     }
 
     // ── Student search ────────────────────────────────────────────────────────

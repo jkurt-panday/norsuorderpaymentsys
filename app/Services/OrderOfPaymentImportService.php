@@ -80,12 +80,16 @@ final class OrderOfPaymentImportService
                 continue;
             }
 
-            $formData = $this->formData($row, $response, $serial, $createdAt);
+            $paymentDetails = $this->paymentDetails($row, $response);
+            if ($paymentDetails['unresolved']) {
+                $result['warnings'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'message'=>'Payment detail category was not found in master data.'];
+            }
+            $formData = $this->formData($row, $response, $serial, $createdAt, $paymentDetails['option_id']);
             $staffData = $this->staffData($row, $refDate, $processedAt);
             $links = $this->externalLinks($row, $response);
             try {
                 if (!$dryRun) {
-                    DB::transaction(function () use ($formData, $staffData, $links, &$result, $serial, &$maxSequences): void {
+                    DB::transaction(function () use ($formData, $staffData, $links, &$result, $serial, &$maxSequences, $paymentDetails): void {
                         $existing = FormInput::where('reference_number', $serial)->lockForUpdate()->first();
                         if ($existing) {
                             $existing->update(array_filter($formData, static fn ($v) => $v !== null && $v !== ''));
@@ -96,6 +100,12 @@ final class OrderOfPaymentImportService
                             $result['imported']++;
                         }
                         $staff = StaffInput::updateOrCreate(['form_input_id'=>$form->id], $staffData);
+                        if ($paymentDetails['source_text'] !== '') {
+                            $form->note()->updateOrCreate([], [
+                                'note' => $paymentDetails['note'] !== '' ? $paymentDetails['note'] : null,
+                                'source_text' => $paymentDetails['source_text'],
+                            ]);
+                        }
                         foreach ($links as $link) {
                             SupportingDocument::firstOrCreate(['form_input_id'=>$form->id,'external_url'=>$link], [
                                 'original_filename' => 'Reference document', 'external_url'=>$link, 'storage_provider'=>'external', 'uploaded_at'=>now(),
@@ -174,12 +184,12 @@ final class OrderOfPaymentImportService
     private function isDuplicateMarker(array $row, string $serial): bool { $text = Str::lower($serial.' '.$this->value($row,['remarks','statuscommentsaccountingincharge','status'])); return str_contains($text,'duplicate') || str_contains($text,'already recycled'); }
 
     /** @return array<string,mixed> */
-    private function formData(array $row, ?array $response, string $serial, string $createdAt): array
+    private function formData(array $row, ?array $response, string $serial, string $createdAt, ?int $paymentOptionId = null): array
     {
         $get = fn (array $keys): string => $this->value($row,$keys) ?: ($response ? $this->value($response,$keys) : '');
         $amount = preg_replace('/[^0-9.\-]/','',$get(['amount']));
         $requestType = $get(['requesttype','requesttype:']) ?: 'New Request';
-        return ['reference_number'=>$serial,'email'=>$get(['emailaddress','email']) ?: 'unknown@import.invalid','contact_num'=>$get(['contactnumber','contact','phone']) ?: '','firstname_or_office'=>$get(['firstname','firstnameoffice']) ?: 'Imported','middlename_or_project'=>$get(['middleinitial','middleinitialprojecttitle']), 'lastname_or_agency'=>$get(['lastname','lastnameagency']) ?: 'Record','office_or_college'=>$get(['officecollege','officeorcollege']), 'position_or_designation'=>$get(['positiondesignation']), 'address'=>$get(['address']), 'amount'=>(float)($amount ?: 0), 'request_type'=>in_array($requestType,['New Request','Re-issue Request'],true)?$requestType:'New Request', 'payment_detail_option_id'=>$this->paymentOptionId($get(['paymentdetails','paymentdetail'])), 'created_at'=>$createdAt];
+        return ['reference_number'=>$serial,'email'=>$get(['emailaddress','email']) ?: 'unknown@import.invalid','contact_num'=>$get(['contactnumber','contact','phone']) ?: '','firstname_or_office'=>$get(['firstname','firstnameoffice']) ?: 'Imported','middlename_or_project'=>$get(['middleinitial','middleinitialprojecttitle']), 'lastname_or_agency'=>$get(['lastname','lastnameagency']) ?: 'Record','office_or_college'=>$get(['officecollege','officeorcollege']), 'position_or_designation'=>$get(['positiondesignation']), 'address'=>$get(['address']), 'amount'=>(float)($amount ?: 0), 'request_type'=>in_array($requestType,['New Request','Re-issue Request'],true)?$requestType:'New Request', 'payment_detail_option_id'=>$paymentOptionId, 'created_at'=>$createdAt];
     }
 
     /** @return array<string,mixed> */
@@ -190,16 +200,26 @@ final class OrderOfPaymentImportService
         $bank = $this->value($row,['fundcluster']); $uacs = $this->value($row,['uacs']);
         return ['fundcluster_id'=>$this->bankId($bank),'uacs_id'=>$this->uacsId($uacs),'ref_date'=>$refDate,'or_no'=>$this->value($row,['ornumber','orno']) ?: null,'or_date'=>$this->parseDate($this->value($row,['date','ordate'])),'processed_at'=>$processedAt,'status'=>$status,'purpose'=>$this->value($row,['remarks']) ?: null];
     }
-    private function paymentOptionId(string $value): ?int
+    /** @return array{option_id:?int,note:string,source_text:string,unresolved:bool} */
+    private function paymentDetails(array $row, ?array $response): array
     {
-        if ($value === '') return null;
+        $value = $this->value($row, ['paymentdetails', 'paymentdetail']);
+        if ($value === '' && $response) $value = $this->value($response, ['paymentdetails', 'paymentdetail']);
+        if ($value === '') return ['option_id' => null, 'note' => '', 'source_text' => '', 'unresolved' => false];
 
-        // Payment options are controlled master data. Do not create a truncated
-        // description during import: two distinct long descriptions can collapse
-        // to the same 255-character value and violate the unique constraint.
-        return PaymentDetailOption::query()
-            ->whereRaw('LOWER(payment_desc) = ?', [Str::lower($value)])
+        $source = $value;
+        $category = $value;
+        $note = '';
+        if (preg_match('/^Refund\\s+of\\s+Cash\\s+Advance\\s*(?:-\\s*)?(.*)$/is', $value, $matches)) {
+            $category = 'Refund of Cash Advance';
+            $note = trim($matches[1]);
+        }
+
+        $optionId = PaymentDetailOption::query()
+            ->whereRaw('LOWER(payment_desc) = ?', [Str::lower($category)])
             ->value('id');
+
+        return ['option_id' => $optionId, 'note' => $note, 'source_text' => $source, 'unresolved' => $optionId === null];
     }
     private function bankId(string $value): ?int { if ($value==='') return null; return BankAccountInfo::query()->whereRaw('LOWER(fund_cluster)=?', [Str::lower($value)])->value('id'); }
     private function uacsId(string $value): ?int { if ($value==='') return null; $code = trim(explode('-', $value, 2)[0]); return UACS::query()->where('uacs_object_code',$code)->orWhere('rca_code',$code)->value('id'); }

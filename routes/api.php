@@ -111,6 +111,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/bulk-email-op', [StaffRequestController::class, 'bulkEmailOp'])
                 ->middleware('throttle:email')
                 ->name('bulkEmailOp');
+            Route::put('/{formInput}/note', [StaffRequestController::class, 'updateNote'])->name('updateNote');
             Route::get('/{formInput}', [StaffRequestController::class, 'show'])->name('show');
             Route::post('/{formInput}/process', [StaffRequestController::class, 'process'])->name('process');
             Route::post('/{formInput}/email-op', [StaffRequestController::class, 'emailOp'])
