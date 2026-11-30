@@ -517,25 +517,14 @@ class StaffInputController extends Controller
             'new_payment_option' => 'nullable|string|max:255',
         ]);
 
-        $customOption = trim((string) ($validated['new_payment_option'] ?? ''));
-
-        if ($customOption !== '') {
-            $paymentOption = PaymentDetailOption::query()
-                ->whereRaw('LOWER(payment_desc) = ?', [mb_strtolower($customOption)])
-                ->first();
-
-            if (! $paymentOption) {
-                $paymentOption = PaymentDetailOption::create([
-                    'payment_desc' => $customOption,
-                ]);
-            }
-
-            $validated['payment_detail_option_id'] = $paymentOption->id;
+        if (trim((string) ($validated['new_payment_option'] ?? '')) !== '') {
+            return back()->withInput()->withErrors([
+                'new_payment_option' => 'Custom payment options are not allowed. Select an approved payment option.',
+            ]);
         }
 
-        if (empty($validated['payment_detail_option_id'])) {
-            return back()->withInput()->with('error', 'Please select or add a payment option.');
-        }
+        // A blank selection is intentional: it represents N/A when the imported
+        // payment detail is not one of the approved options.
 
         unset($validated['new_payment_option']);
 
@@ -737,7 +726,10 @@ class StaffInputController extends Controller
                 ->select(['id', 'uacs_object_code', 'account_title'])
                 ->orderBy('id', 'asc')
                 ->get(),
-            'paymentOptions' => PaymentDetailOption::orderBy('payment_desc', 'asc')->get(),
+            'paymentOptions' => PaymentDetailOption::query()
+                ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+                ->orderBy('payment_desc', 'asc')
+                ->get(),
             'academicTerms' => AcademicTerm::query()
                 ->orderByDesc('school_year')
                 ->orderBy('semester', 'asc')

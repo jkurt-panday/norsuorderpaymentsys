@@ -48,7 +48,10 @@ class FormInputController extends Controller
     public function create(): Response
     {
         $memberships = Membership::query()->orderBy('member_desc')->get();
-        $paymentOptions = PaymentDetailOption::query()->orderBy('payment_desc')->get();
+        $paymentOptions = PaymentDetailOption::query()
+            ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+            ->orderBy('payment_desc')
+            ->get();
         $courses = Course::query()->publicAvailable()->orderBy('course_desc')->get(['id', 'course_desc', 'course_code']);
         $course = Courses::query()->publicAvailable()->orderBy('course_code')->get();
         $academicTerms = AcademicTerm::query()->orderBy('school_year', 'desc')->get();

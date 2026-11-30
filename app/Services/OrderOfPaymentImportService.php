@@ -100,7 +100,13 @@ final class OrderOfPaymentImportService
                     DB::transaction(function () use ($formData, $staffData, $links, &$result, $serial, &$maxSequences, $paymentDetails): void {
                         $existing = FormInput::where('reference_number', $serial)->lockForUpdate()->first();
                         if ($existing) {
-                            $existing->update(array_filter($formData, static fn ($v) => $v !== null && $v !== ''));
+                            $updates = array_filter($formData, static fn ($v) => $v !== null && $v !== '');
+                            // Null is meaningful for payment_detail_option_id: an unknown
+                            // imported value must clear a stale option on re-import.
+                            if (array_key_exists('payment_detail_option_id', $formData)) {
+                                $updates['payment_detail_option_id'] = $formData['payment_detail_option_id'];
+                            }
+                            $existing->update($updates);
                             $form = $existing;
                             $result['updated']++;
                         } else {
@@ -217,16 +223,28 @@ final class OrderOfPaymentImportService
         if ($value === '') return ['option_id' => null, 'note' => '', 'source_text' => '', 'unresolved' => false];
 
         $source = $value;
-        $category = $value;
+        $category = trim($value);
         $note = '';
-        if (preg_match('/^Refund\\s+of\\s+Cash\\s+Advance\\s*(?:-\\s*)?(.*)$/is', $value, $matches)) {
+        if (preg_match('/^Refund\\s+of\\s+Cash\\s+Advance\\s*(?:-\\s*)?(.*)$/is', $category, $matches)) {
             $category = 'Refund of Cash Advance';
             $note = trim($matches[1]);
         }
 
+        $aliases = [
+            'payment for graduate school - balance' => 'Payment for Graduate School - Balance in full',
+            'payment for school of law - balance' => 'Payment for School of Law - Balance in full',
+        ];
+        $normalized = Str::lower(trim($category));
+        $category = $aliases[$normalized] ?? $category;
+
         $optionId = PaymentDetailOption::query()
-            ->whereRaw('LOWER(payment_desc) = ?', [Str::lower($category)])
+            ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+            ->whereRaw('LOWER(TRIM(payment_desc)) = ?', [Str::lower(trim($category))])
             ->value('id');
+
+        if ($optionId === null && $note === '') {
+            $note = 'Unmapped payment detail from import.';
+        }
 
         return ['option_id' => $optionId, 'note' => $note, 'source_text' => $source, 'unresolved' => $optionId === null];
     }

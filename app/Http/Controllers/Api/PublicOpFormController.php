@@ -37,7 +37,10 @@ class PublicOpFormController extends Controller
         return response()->json([
             'data' => [
                 'memberships'    => Membership::query()->orderBy('member_desc')->get(['id', 'member_code', 'member_desc']),
-                'paymentOptions' => PaymentDetailOption::query()->orderBy('payment_desc')->get(['id', 'payment_desc']),
+                'paymentOptions' => PaymentDetailOption::query()
+                    ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+                    ->orderBy('payment_desc')
+                    ->get(['id', 'payment_desc']),
                 'courses'        => Course::query()->publicAvailable()->orderBy('course_desc')->get(['id', 'course_desc', 'course_code']),
                 'academicTerms'  => AcademicTerm::query()->orderBy('school_year', 'desc')->get(['id', 'school_year', 'semester']),
                 'collegeOffices' => CollegeOffice::query()->orderBy('name')->get(['id', 'name']),
