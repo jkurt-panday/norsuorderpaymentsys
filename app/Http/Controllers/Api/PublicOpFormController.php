@@ -68,21 +68,19 @@ class PublicOpFormController extends Controller
                  (string) ($validated['semester'] ?? ''),
              );
 
-             // Register new students with their submitted email without overwriting
-             // email/profile data for an existing student.
-             if ($studentId === null && $submittedStudentNumber !== '') {
-                 $student = Student::query()->firstOrCreate(
-                     ['student_number' => $submittedStudentNumber],
-                     [
-                         'email' => $validated['email'],
-                         'first_name' => $validated['firstname_or_office'],
-                         'middle_name' => $validated['middlename_or_project'] ?? null,
-                         'last_name' => $validated['lastname_or_agency'],
-                         'contact_num' => $validated['contact_num'],
-                     ],
-                 );
-                 $studentId = $student->id;
-             }
+              // Resolve through the canonical student matcher so submissions with
+              // the same name reuse an existing profile and fill only missing data.
+              if ($submittedStudentNumber !== '') {
+                  $student = Student::canonicalFirstOrCreate([
+                      'student_number' => $submittedStudentNumber,
+                      'email' => $validated['email'],
+                      'first_name' => $validated['firstname_or_office'],
+                      'middle_name' => $validated['middlename_or_project'] ?? null,
+                      'last_name' => $validated['lastname_or_agency'],
+                      'contact_num' => $validated['contact_num'],
+                  ]);
+                  $studentId = $student->id;
+              }
 
              $formInput = FormInput::create([
                 'reference_number'          => $referenceNumber,

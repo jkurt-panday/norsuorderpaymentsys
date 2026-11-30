@@ -45,33 +45,64 @@ class Student extends Model
         $attributes = self::canonicalAttributes($attributes);
         $studentNumber = $attributes['student_number'] ?? null;
 
-        $student = null;
-        if (filled($studentNumber)) {
-            $student = self::query()->where('student_number', $studentNumber)->first();
+        $studentByNumber = filled($studentNumber)
+            ? self::query()->where('student_number', $studentNumber)->first()
+            : null;
 
-            // A number match is authoritative. Do not create a second profile,
-            // even when the submitted name has different casing.
-            if ($student !== null) {
-                return $student;
-            }
-        }
-
-        if ($student === null && $attributes['first_name'] !== '' && $attributes['last_name'] !== '') {
-            $student = self::query()
+        $studentByName = null;
+        if ($attributes['first_name'] !== '' && $attributes['last_name'] !== '') {
+            $studentByName = self::query()
                 ->whereRaw('LOWER(first_name) = ?', [strtolower($attributes['first_name'])])
                 ->whereRaw('LOWER(last_name) = ?', [strtolower($attributes['last_name'])])
                 ->get()
-                ->first(fn (self $candidate): bool => self::sameMiddleName(
+                ->filter(fn (self $candidate): bool => self::sameMiddleName(
                     $candidate->middle_name,
                     $attributes['middle_name'] ?? null,
-                ));
+                ))
+                ->sortBy(fn (self $candidate): int => filled($candidate->student_number) ? 1 : 0)
+                ->first();
         }
 
-        if ($student !== null) {
-            return $student;
+        // A legacy name-only row is the canonical profile when it is the only
+        // exact name match. Backfill its number/contact data instead of keeping
+        // a newer duplicate created from the submitted student number.
+        if ($studentByName !== null && blank($studentByName->student_number)) {
+            return self::backfillMissingProfileFields($studentByName, $attributes);
+        }
+
+        // A number match is authoritative when no legacy name-only profile exists.
+        if ($studentByNumber !== null) {
+            return self::backfillMissingProfileFields($studentByNumber, $attributes);
+        }
+
+        if ($studentByName !== null) {
+            return self::backfillMissingProfileFields($studentByName, $attributes);
         }
 
         return self::query()->create($attributes);
+    }
+
+    /**
+     * Fill only missing contact/profile fields on an existing canonical record.
+     * Existing values are intentionally never overwritten by a later submission.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    private static function backfillMissingProfileFields(self $student, array $attributes): self
+    {
+        $updates = [];
+        foreach (['student_number', 'email', 'contact_num', 'first_name', 'middle_name', 'last_name'] as $field) {
+            if (blank($student->{$field}) && filled($attributes[$field] ?? null)) {
+                $updates[$field] = $attributes[$field];
+            }
+        }
+
+        if ($updates !== []) {
+            $student->fill($updates);
+            $student->save();
+        }
+
+        return $student;
     }
 
     /** @param array<string, mixed> $attributes

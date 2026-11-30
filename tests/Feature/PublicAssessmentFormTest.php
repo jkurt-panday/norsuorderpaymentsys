@@ -133,6 +133,36 @@ class PublicAssessmentFormTest extends TestCase
             'first_name' => 'REXIL',
             'middle_name' => 'A',
             'last_name' => 'ABELLA',
+            'student_number' => '202600001',
+            'email' => 'student@example.com',
+            'contact_num' => '09123456789',
+        ]);
+    }
+
+    public function test_assessment_backfills_existing_name_only_student_instead_of_creating_duplicate(): void
+    {
+        $student = Student::query()->create([
+            'student_number' => null,
+            'first_name' => 'REXIL',
+            'middle_name' => 'A',
+            'last_name' => 'ABELLA',
+        ]);
+
+        $this->post('/public/assessmentform', $this->validPayload([
+            'first_name' => 'Rexil',
+            'middle_name' => 'A.',
+            'last_name' => 'Abella',
+            'student_id' => '202600001',
+            'email' => 'pandaykurt427@gmail.com',
+            'contact_num' => '09151651655',
+        ]))->assertRedirect();
+
+        $this->assertSame(1, Student::query()->count());
+        $this->assertDatabaseHas('students', [
+            'id' => $student->id,
+            'student_number' => '202600001',
+            'email' => 'pandaykurt427@gmail.com',
+            'contact_num' => '09151651655',
         ]);
     }
 
