@@ -409,6 +409,11 @@ class LedgerController extends Controller
         $ledger = (string) $request->route('ledger');
         $table = $ledger === 'graduate' ? 'graduate_ledgers' : 'law_school_ledgers';
 
+        $studentIds = DB::table($table)
+            ->whereNotNull('student_id')
+            ->distinct()
+            ->pluck('student_id');
+
         $latestCourses = DB::table($table)
             ->select('student_id', DB::raw('MAX(course_id) as last_course_id'))
             ->whereNotNull('student_id')
@@ -417,7 +422,8 @@ class LedgerController extends Controller
             ->pluck('last_course_id', 'student_id')
             ->toArray();
 
-        $students = Student::orderBy('last_name')
+        $students = Student::whereIn('id', $studentIds)
+            ->orderBy('last_name')
             ->get(['id', 'student_number', 'last_name', 'first_name', 'middle_name'])
             ->map(fn (Student $s): array => [
                 'id' => $s->id,
