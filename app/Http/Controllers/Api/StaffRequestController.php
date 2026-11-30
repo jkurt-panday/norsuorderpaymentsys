@@ -251,6 +251,7 @@ class StaffRequestController extends Controller
                 [
                     'form_input_id' => $formInput->id,
                     'status' => $request->status ?: 'processed',
+                    'processed_at' => now()->toDateString(),
                 ]
             ));
 

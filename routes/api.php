@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\CollegeOfficeController;
 use App\Http\Controllers\PositionDesignationController;
 use App\Http\Controllers\Api\StaffRequestController;
+use App\Http\Controllers\Api\OrderOfPaymentImportController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -102,6 +103,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/', [StaffRequestController::class, 'index'])->name('index');
             Route::get('/dashboard', [StaffRequestController::class, 'dashboard'])->name('dashboard');
             Route::post('/process', [StaffRequestController::class, 'store'])->name('store');
+            Route::post('/import', OrderOfPaymentImportController::class)->middleware('throttle:import')->name('import');
             Route::get('/email-recipients', [StaffRequestController::class, 'emailRecipients'])->name('emailRecipients');
             Route::get('/student-search', [StaffRequestController::class, 'searchStudents'])
                 ->middleware('throttle:search')

@@ -97,6 +97,8 @@ class SupportingDocumentController extends Controller
             'mime_type' => $document->mime_type,
             'file_extension' => $document->file_extension,
             'file_size' => $document->file_size,
+            'external_url' => $document->external_url,
+            'storage_provider' => $document->storage_provider,
             'uploaded_at' => $document->uploaded_at?->toISOString(),
             'form_input' => $document->relationLoaded('formInput') && $document->formInput ? [
                 'id' => $document->formInput->id,
