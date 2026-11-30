@@ -21,6 +21,7 @@ final class OrderOfPaymentImportRequest extends FormRequest
             'dry_run' => ['sometimes', 'boolean'],
             'selected_references' => ['sometimes', 'array'],
             'selected_references.*' => ['string', 'regex:/^\d{4}-\d{2}-\d{5}$/'],
+            'selected_references_json' => ['sometimes', 'json'],
         ];
     }
 
@@ -28,6 +29,13 @@ final class OrderOfPaymentImportRequest extends FormRequest
     {
         if ($this->hasFile('file') && ! $this->hasFile('clean_data_file')) {
             $this->files->set('clean_data_file', $this->file('file'));
+        }
+
+        if ($this->filled('selected_references_json') && ! $this->has('selected_references')) {
+            $decoded = json_decode((string) $this->input('selected_references_json'), true);
+            if (is_array($decoded)) {
+                $this->merge(['selected_references' => $decoded]);
+            }
         }
     }
 }
