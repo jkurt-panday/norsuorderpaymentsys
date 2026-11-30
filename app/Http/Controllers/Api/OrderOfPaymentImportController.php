@@ -17,6 +17,7 @@ final class OrderOfPaymentImportController extends Controller
                 $request->file('clean_data_file'),
                 $request->file('responses_file'),
                 $request->boolean('dry_run'),
+                $request->input('selected_references'),
             );
             return response()->json(['message' => 'Order-of-payment import completed.', 'data' => $result->toArray()]);
         } catch (Throwable $e) {

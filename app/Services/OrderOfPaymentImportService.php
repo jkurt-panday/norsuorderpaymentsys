@@ -18,7 +18,7 @@ use RuntimeException;
 
 final class OrderOfPaymentImportService
 {
-    public function import(UploadedFile $cleanFile, ?UploadedFile $responsesFile = null, bool $dryRun = false): OrderOfPaymentImportResult
+    public function import(UploadedFile $cleanFile, ?UploadedFile $responsesFile = null, bool $dryRun = false, ?array $selectedReferences = null): OrderOfPaymentImportResult
     {
         $clean = $this->readCsv($cleanFile);
         $responses = $responsesFile ? $this->readCsv($responsesFile) : [];
@@ -42,26 +42,28 @@ final class OrderOfPaymentImportService
                 elseif (count($matches) > 1) {
                     $result['warnings'][] = ['row'=>$rowNumber,'message'=>'Ambiguous timestamp match; clean row was not imported.'];
                     $result['unmatched']++;
+                    $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'unmatched','message'=>'Ambiguous timestamp match.','selectable'=>false];
                     continue;
                 } else {
                     $result['unmatched']++;
-                    $result['details'][] = ['row'=>$rowNumber,'status'=>'unmatched','message'=>'No response row matched Timestamp.'];
+                    $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'unmatched','message'=>'No response row matched Timestamp.','selectable'=>false];
                     continue;
                 }
             }
 
             if ($serial === '' || !preg_match('/^\d{4}-\d{2}-\d{5}$/', $serial)) {
                 $result['skipped']++;
-                $result['details'][] = ['row'=>$rowNumber,'status'=>'skipped','message'=>'Missing or malformed serial number.'];
+                $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'skipped','message'=>'Missing or malformed serial number.','selectable'=>false];
                 continue;
             }
             if ($this->isDuplicateMarker($row, $serial)) {
                 $result['duplicates']++;
-                $result['details'][] = ['row'=>$rowNumber,'status'=>'duplicate','reference_number'=>$serial];
+                $result['details'][] = ['row'=>$rowNumber,'status'=>'duplicate','reference_number'=>$serial,'message'=>'Row is marked as a duplicate in the source data.','selectable'=>false];
                 continue;
             }
             if (isset($seen[$serial])) {
                 $result['duplicates']++;
+                $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'duplicate','message'=>'Reference number is repeated in the clean-data file.','selectable'=>false];
                 continue;
             }
             $seen[$serial] = true;
@@ -76,7 +78,7 @@ final class OrderOfPaymentImportService
             $refDate = $this->parseDate($this->value($row, ['refdate1','refdate','dateoftransaction'])) ?? $processedAt;
             if (!$refDate) {
                 $result['skipped']++;
-                $result['details'][] = ['row'=>$rowNumber,'status'=>'skipped','message'=>'No valid processing date.'];
+                $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'skipped','message'=>'No valid processing date.','selectable'=>false];
                 continue;
             }
 
@@ -84,9 +86,15 @@ final class OrderOfPaymentImportService
             if ($paymentDetails['unresolved']) {
                 $result['warnings'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'message'=>'Payment detail category was not found in master data.'];
             }
+            $existing = FormInput::where('reference_number', $serial)->exists();
+            if (!$dryRun && $selectedReferences !== null && !in_array($serial, $selectedReferences, true)) {
+                $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'not_selected','message'=>'Row was not selected for confirmation.','selectable'=>true,'existing'=>$existing];
+                continue;
+            }
             $formData = $this->formData($row, $response, $serial, $createdAt, $paymentDetails['option_id']);
             $staffData = $this->staffData($row, $refDate, $processedAt);
             $links = $this->externalLinks($row, $response);
+            $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>$existing ? 'update' : 'importable','message'=>$existing ? 'Existing request will be updated.' : 'Ready to import.','selectable'=>true,'existing'=>$existing];
             try {
                 if (!$dryRun) {
                     DB::transaction(function () use ($formData, $staffData, $links, &$result, $serial, &$maxSequences, $paymentDetails): void {
@@ -120,11 +128,12 @@ final class OrderOfPaymentImportService
                         }
                     });
                 } else {
-                    $result['imported']++;
+                    if ($existing) $result['updated']++;
+                    else $result['imported']++;
                 }
             } catch (\Throwable $e) {
                 $result['skipped']++;
-                $result['details'][] = ['row'=>$rowNumber,'status'=>'skipped','message'=>'Import failed: '.$e->getMessage()];
+                $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'skipped','message'=>'Import failed: '.$e->getMessage(),'selectable'=>true,'existing'=>$existing];
             }
         }
 
@@ -221,7 +230,15 @@ final class OrderOfPaymentImportService
 
         return ['option_id' => $optionId, 'note' => $note, 'source_text' => $source, 'unresolved' => $optionId === null];
     }
-    private function bankId(string $value): ?int { if ($value==='') return null; return BankAccountInfo::query()->whereRaw('LOWER(fund_cluster)=?', [Str::lower($value)])->value('id'); }
+    private function bankId(string $value): ?int
+    {
+        $value = trim($value);
+        if ($value === '') return null;
+
+        return BankAccountInfo::query()
+            ->whereRaw('LOWER(TRIM(fund_cluster)) = ?', [Str::lower($value)])
+            ->value('id');
+    }
     private function uacsId(string $value): ?int { if ($value==='') return null; $code = trim(explode('-', $value, 2)[0]); return UACS::query()->where('uacs_object_code',$code)->orWhere('rca_code',$code)->value('id'); }
     /** @return list<string> */
     private function externalLinks(array $row, ?array $response): array { $values = array_merge(array_values(array_filter($row, fn($v,$k)=>str_contains($k,'refdoc')||str_contains($k,'supportingdocument'),ARRAY_FILTER_USE_BOTH)), $response ? array_values(array_filter($response, fn($v,$k)=>str_contains($k,'supportingdocument'),ARRAY_FILTER_USE_BOTH)) : []); return array_values(array_unique(array_filter($values, fn($url)=>filter_var($url,FILTER_VALIDATE_URL) && in_array(Str::lower(parse_url($url,PHP_URL_SCHEME) ?: ''),['https'],true) && preg_match('/(drive\.google\.com|docs\.google\.com)/i',$url)))); }
