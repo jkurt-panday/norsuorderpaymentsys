@@ -53,6 +53,115 @@ class LedgerMatchingService
     }
 
     /** @return array<string, mixed> */
+    public function forAssessmentPdf(AssessmentForm $assessment, ?string $manualSelection = null): array
+    {
+        if (! filled($manualSelection)) {
+            return $this->forAssessment($assessment);
+        }
+
+        $selection = preg_match('/^(graduate|law):(\\d+)$/', $manualSelection, $matches) === 1
+            ? ['source' => $matches[1], 'id' => (int) $matches[2]]
+            : null;
+        $expectedSource = match ($assessment->enrolled_under) {
+            'Graduate' => 'graduate',
+            'School of Law' => 'law',
+            default => null,
+        };
+
+        if ($selection === null || $selection['id'] < 1 || $selection['source'] !== $expectedSource) {
+            return $this->emptyPdfStatement($assessment, $expectedSource ?? 'unsupported');
+        }
+
+        return $selection['source'] === 'graduate'
+            ? $this->graduatePdfStatement($assessment, $selection['id'])
+            : $this->lawPdfStatement($assessment, $selection['id']);
+    }
+
+    /** @return array<string, mixed> */
+    private function graduatePdfStatement(AssessmentForm $assessment, int $studentId): array
+    {
+        $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
+        $student = Student::query()
+            ->whereKey($studentId)
+            ->whereHas('graduateLedgers', fn ($query) => $query->whereHas(
+                'academicTerm', fn ($termQuery) => $termQuery
+                    ->where('school_year', $assessment->sy_last_attended)
+                    ->where('semester', $semester),
+            ))
+            ->first(['id', 'student_number', 'last_name', 'first_name', 'middle_name']);
+
+        if (! $student) {
+            return $this->emptyPdfStatement($assessment, 'graduate', $semester);
+        }
+
+        $candidate = $this->graduateCandidate($student);
+        $records = GraduateLedger::query()
+            ->with(['student', 'course', 'academicTerm'])
+            ->where('student_id', $student->id)
+            ->whereHas('academicTerm', fn ($query) => $query
+                ->where('school_year', $assessment->sy_last_attended)
+                ->where('semester', $semester))
+            ->orderBy('transaction_date')
+            ->orderBy('id')
+            ->get();
+
+        return $this->statementPayload(
+            source: 'graduate',
+            assessment: $assessment,
+            semester: $semester,
+            match: ['status' => 'manual', 'selected' => $candidate, 'candidates' => [$candidate]],
+            records: $records->map(fn (GraduateLedger $record) => $this->transformGraduateRecord($record)),
+            summary: $this->graduateSummary($records),
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function lawPdfStatement(AssessmentForm $assessment, int $studentId): array
+    {
+        $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
+        $records = LawSchoolLedger::query()
+            ->with(['student', 'course', 'academicTerm'])
+            ->where('student_id', $studentId)
+            ->whereHas('academicTerm', fn ($query) => $query
+                ->where('school_year', $assessment->sy_last_attended)
+                ->where('semester', $semester))
+            ->orderBy('transaction_date')
+            ->orderBy('id')
+            ->get();
+
+        if ($records->isEmpty()) {
+            return $this->emptyPdfStatement($assessment, 'law', $semester);
+        }
+
+        $key = $this->lawCandidateKey($records->first());
+        $candidate = $this->lawCandidate($records, $key);
+
+        return $this->statementPayload(
+            source: 'law',
+            assessment: $assessment,
+            semester: $semester,
+            match: ['status' => 'manual', 'selected' => $candidate, 'candidates' => [$candidate]],
+            records: $records->map(fn (LawSchoolLedger $record) => $this->transformLawRecord($record))->values(),
+            summary: $this->lawSummary($records),
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function emptyPdfStatement(AssessmentForm $assessment, string $source, ?string $semester = null): array
+    {
+        return [
+            'source' => $source,
+            'matchStatus' => 'missing',
+            'selectedStudent' => null,
+            'candidates' => [],
+            'records' => collect(),
+            'summary' => $this->emptySummary(),
+            'schoolYear' => $assessment->sy_last_attended,
+            'semester' => $semester ?? (AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester'),
+        ];
+    }
+
+    /** @return array<string, mixed> */
     private function graduateStatement(AssessmentForm $assessment, ?string $manualSelection): array
     {
         $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
