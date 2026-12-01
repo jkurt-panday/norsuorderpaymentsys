@@ -225,7 +225,22 @@ final class OrderOfPaymentImportService
         $source = $value;
         $category = trim($value);
         $note = '';
-        if (preg_match('/^Refund\\s+of\\s+Cash\\s+Advance\\s*(?:-\\s*)?(.*)$/is', $category, $matches)) {
+
+        // Imported payment details may append term/semester information after
+        // the canonical category. Match the canonical prefix and preserve the
+        // remainder as the editable request note.
+        $canonicalDescriptions = collect(PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+            ->sortByDesc(fn (string $description): int => strlen($description));
+        foreach ($canonicalDescriptions as $description) {
+            $pattern = '/^'.preg_quote($description, '/').'(?=$|\\s)/i';
+            if (preg_match($pattern, $category, $matches)) {
+                $category = $description;
+                $note = trim(substr($value, strlen($matches[0])));
+                break;
+            }
+        }
+
+        if ($note === '' && preg_match('/^Refund\\s+of\\s+Cash\\s+Advance\\s*(?:-\\s*)?(.*)$/is', $category, $matches)) {
             $category = 'Refund of Cash Advance';
             $note = trim($matches[1]);
         }
