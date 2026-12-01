@@ -229,7 +229,7 @@
                             <tr>
                                 <td style="vertical-align:top; padding:1px 4px 1px 0; white-space:nowrap;">UACS</td>
                                 <td style="vertical-align:top; padding:1px 0; word-wrap:break-word; overflow-wrap:break-word;">
-                                    {{ $formInput->staffInput->uacs->object_code ?? '' }} - {{ $formInput->staffInput->uacs->account_title ?? '' }}
+                                    {{ $formInput->staffInput?->uacs?->uacs_object_code ?? '' }} - {{ $formInput->staffInput?->uacs?->account_title ?? '' }}
                                 </td>
                             </tr>
                         </table>

@@ -23,6 +23,7 @@ class StaffInput extends Model
         'status',
         'or_no',
         'or_date',
+        'processed_at',
         'emailed_at',
         'email_status',
         'email_error',
@@ -32,6 +33,7 @@ class StaffInput extends Model
     protected $casts = [
         'ref_date' => 'date',
         'or_date' => 'date',
+        'processed_at' => 'date',
         'status' => 'string',
         'emailed_at' => 'datetime',
         'email_queued_at' => 'datetime',

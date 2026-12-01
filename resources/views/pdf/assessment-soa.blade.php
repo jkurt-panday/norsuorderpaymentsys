@@ -86,8 +86,6 @@
         </div>
     @endif
 
-        {{-- <pre>{{ json_encode(get_defined_vars(), JSON_PRETTY_PRINT) }}</pre> --}}
-    
     <h1 class="text-center font-bold text-2xl my-4">Statement of Account</h1>
 
     
@@ -171,6 +169,8 @@
 
             <tr class="border-t-2 border-black font-bold">
                 <td colspan="2"></td>
+                <!-- <td class="text-right px-1.5 py-1.5">Total Payments</td> -->
+                <!-- <td class="text-right px-1.5 py-1.5">{{ number_format($summary['totalPayments'] ?? 0, 2) }}</td> -->
                 <td colspan="2" class="text-right px-1.5 py-1.5">Outstanding Balance</td>
                 <td class="text-right px-1.5 py-1.5">{{ number_format($summary['outstandingBalance'] ?? 0, 2) }}</td>
             </tr>
@@ -233,7 +233,6 @@
         Generated: {{ now('Asia/Manila')->format('Y-m-d h:i A') }} &bull; This is a computer-generated statement.
     </div>
 
-    {{-- <pre>{{ json_encode(get_defined_vars(), JSON_PRETTY_PRINT) }}</pre> --}}
-    <pre>&nbsp;</pre>
+    <!-- <pre>{{ json_encode(get_defined_vars(), JSON_PRETTY_PRINT) }}</pre> -->
 </body>
 </html>

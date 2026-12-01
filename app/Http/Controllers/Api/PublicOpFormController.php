@@ -10,6 +10,7 @@ use App\Models\Course;
 use App\Models\FormInput;
 use App\Models\Membership;
 use App\Models\PaymentDetailOption;
+use App\Models\PositionDesignation;
 use App\Models\Student;
 use App\Services\FileUploadService;
 use App\Services\ReceiptPDFService;
@@ -36,10 +37,14 @@ class PublicOpFormController extends Controller
         return response()->json([
             'data' => [
                 'memberships'    => Membership::query()->orderBy('member_desc')->get(['id', 'member_code', 'member_desc']),
-                'paymentOptions' => PaymentDetailOption::query()->orderBy('payment_desc')->get(['id', 'payment_desc']),
+                'paymentOptions' => PaymentDetailOption::query()
+                    ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+                    ->orderBy('payment_desc')
+                    ->get(['id', 'payment_desc']),
                 'courses'        => Course::query()->publicAvailable()->orderBy('course_desc')->get(['id', 'course_desc', 'course_code']),
                 'academicTerms'  => AcademicTerm::query()->orderBy('school_year', 'desc')->get(['id', 'school_year', 'semester']),
                 'collegeOffices' => CollegeOffice::query()->orderBy('name')->get(['id', 'name']),
+                'positionDesignations' => PositionDesignation::query()->orderBy('name')->get(['id', 'name']),
             ],
         ]);
     }
@@ -66,21 +71,19 @@ class PublicOpFormController extends Controller
                  (string) ($validated['semester'] ?? ''),
              );
 
-             // Register new students with their submitted email without overwriting
-             // email/profile data for an existing student.
-             if ($studentId === null && $submittedStudentNumber !== '') {
-                 $student = Student::query()->firstOrCreate(
-                     ['student_number' => $submittedStudentNumber],
-                     [
-                         'email' => $validated['email'],
-                         'first_name' => $validated['firstname_or_office'],
-                         'middle_name' => $validated['middlename_or_project'] ?? null,
-                         'last_name' => $validated['lastname_or_agency'],
-                         'contact_num' => $validated['contact_num'],
-                     ],
-                 );
-                 $studentId = $student->id;
-             }
+              // Resolve through the canonical student matcher so submissions with
+              // the same name reuse an existing profile and fill only missing data.
+              if ($submittedStudentNumber !== '') {
+                  $student = Student::canonicalFirstOrCreate([
+                      'student_number' => $submittedStudentNumber,
+                      'email' => $validated['email'],
+                      'first_name' => $validated['firstname_or_office'],
+                      'middle_name' => $validated['middlename_or_project'] ?? null,
+                      'last_name' => $validated['lastname_or_agency'],
+                      'contact_num' => $validated['contact_num'],
+                  ]);
+                  $studentId = $student->id;
+              }
 
              $formInput = FormInput::create([
                 'reference_number'          => $referenceNumber,

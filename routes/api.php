@@ -11,7 +11,9 @@ use App\Http\Controllers\Api\PublicOpFormController;
 use App\Http\Controllers\Api\SupportingDocumentController;
 use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\CollegeOfficeController;
+use App\Http\Controllers\PositionDesignationController;
 use App\Http\Controllers\Api\StaffRequestController;
+use App\Http\Controllers\Api\OrderOfPaymentImportController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -81,6 +83,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('/college-offices', [CollegeOfficeController::class, 'store'])
             ->middleware('throttle:public-form')
             ->name('college-offices.store');
+
+        Route::post('/position-designations', [PositionDesignationController::class, 'store'])
+            ->middleware('throttle:public-form')
+            ->name('position-designations.store');
     });
 
     // ── Authenticated ─────────────────────────────────────────────────────────
@@ -97,6 +103,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/', [StaffRequestController::class, 'index'])->name('index');
             Route::get('/dashboard', [StaffRequestController::class, 'dashboard'])->name('dashboard');
             Route::post('/process', [StaffRequestController::class, 'store'])->name('store');
+            Route::post('/import', OrderOfPaymentImportController::class)->middleware('throttle:import')->name('import');
             Route::get('/email-recipients', [StaffRequestController::class, 'emailRecipients'])->name('emailRecipients');
             Route::get('/student-search', [StaffRequestController::class, 'searchStudents'])
                 ->middleware('throttle:search')
@@ -104,6 +111,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('/bulk-email-op', [StaffRequestController::class, 'bulkEmailOp'])
                 ->middleware('throttle:email')
                 ->name('bulkEmailOp');
+            Route::put('/{formInput}/note', [StaffRequestController::class, 'updateNote'])->name('updateNote');
             Route::get('/{formInput}', [StaffRequestController::class, 'show'])->name('show');
             Route::post('/{formInput}/process', [StaffRequestController::class, 'process'])->name('process');
             Route::post('/{formInput}/email-op', [StaffRequestController::class, 'emailOp'])
@@ -153,7 +161,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         // ── Master data ───────────────────────────────────────────────────────
         Route::middleware('staff')->group(function () {
-            foreach (['memberships', 'payment-options', 'bank-accounts', 'uacs', 'authorized-officials', 'courses', 'academic-terms', 'college-offices'] as $resource) {
+            foreach (['memberships', 'payment-options', 'bank-accounts', 'uacs', 'authorized-officials', 'courses', 'academic-terms', 'college-offices', 'position-designations'] as $resource) {
                 Route::get('/'.$resource, [MasterDataController::class, 'index'])->defaults('resource', $resource)->name($resource.'.index');
                 Route::post('/'.$resource, [MasterDataController::class, 'store'])->defaults('resource', $resource)->name($resource.'.store');
                 Route::put('/'.$resource.'/{id}', [MasterDataController::class, 'update'])->defaults('resource', $resource)->name($resource.'.update');

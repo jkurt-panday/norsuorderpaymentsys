@@ -25,6 +25,112 @@ class Student extends Model
         'contact_num',
     ];
 
+    protected static function booted(): void
+    {
+        static::saving(function (Student $student): void {
+            $student->first_name = self::normalizeNamePart($student->first_name);
+            $student->last_name = self::normalizeNamePart($student->last_name);
+            $student->middle_name = self::normalizeMiddleInitial($student->middle_name);
+        });
+    }
+
+    /**
+     * Find a canonical student by student number or normalized name, then create it.
+     * Name fields are stored in uppercase so display/search values stay consistent.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function canonicalFirstOrCreate(array $attributes): self
+    {
+        $attributes = self::canonicalAttributes($attributes);
+        $studentNumber = $attributes['student_number'] ?? null;
+
+        $studentByNumber = filled($studentNumber)
+            ? self::query()->where('student_number', $studentNumber)->first()
+            : null;
+
+        $studentByName = null;
+        if ($attributes['first_name'] !== '' && $attributes['last_name'] !== '') {
+            $studentByName = self::query()
+                ->whereRaw('LOWER(first_name) = ?', [strtolower($attributes['first_name'])])
+                ->whereRaw('LOWER(last_name) = ?', [strtolower($attributes['last_name'])])
+                ->get()
+                ->filter(fn (self $candidate): bool => self::sameMiddleName(
+                    $candidate->middle_name,
+                    $attributes['middle_name'] ?? null,
+                ))
+                ->sortBy(fn (self $candidate): int => filled($candidate->student_number) ? 1 : 0)
+                ->first();
+        }
+
+        // A legacy name-only row is the canonical profile when it is the only
+        // exact name match. Backfill its number/contact data instead of keeping
+        // a newer duplicate created from the submitted student number.
+        if ($studentByName !== null && blank($studentByName->student_number)) {
+            return self::backfillMissingProfileFields($studentByName, $attributes);
+        }
+
+        // A number match is authoritative when no legacy name-only profile exists.
+        if ($studentByNumber !== null) {
+            return self::backfillMissingProfileFields($studentByNumber, $attributes);
+        }
+
+        if ($studentByName !== null) {
+            return self::backfillMissingProfileFields($studentByName, $attributes);
+        }
+
+        return self::query()->create($attributes);
+    }
+
+    /**
+     * Fill only missing contact/profile fields on an existing canonical record.
+     * Existing values are intentionally never overwritten by a later submission.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    private static function backfillMissingProfileFields(self $student, array $attributes): self
+    {
+        $updates = [];
+        foreach (['student_number', 'email', 'contact_num', 'first_name', 'middle_name', 'last_name'] as $field) {
+            if (blank($student->{$field}) && filled($attributes[$field] ?? null)) {
+                $updates[$field] = $attributes[$field];
+            }
+        }
+
+        if ($updates !== []) {
+            $student->fill($updates);
+            $student->save();
+        }
+
+        return $student;
+    }
+
+    /** @param array<string, mixed> $attributes
+     *  @return array<string, mixed>
+     */
+    public static function canonicalAttributes(array $attributes): array
+    {
+        $attributes['first_name'] = self::normalizeNamePart((string) ($attributes['first_name'] ?? ''));
+        $attributes['last_name'] = self::normalizeNamePart((string) ($attributes['last_name'] ?? ''));
+        $attributes['middle_name'] = self::normalizeMiddleInitial($attributes['middle_name'] ?? null);
+
+        if (array_key_exists('student_number', $attributes) && filled($attributes['student_number'])) {
+            $attributes['student_number'] = trim((string) $attributes['student_number']);
+        }
+
+        return $attributes;
+    }
+
+    private static function normalizeNamePart(string $value): string
+    {
+        return Str::upper(Str::squish($value));
+    }
+
+    private static function sameMiddleName(?string $left, ?string $right): bool
+    {
+        return self::normalizeMiddleInitial($left) === self::normalizeMiddleInitial($right);
+    }
+
     /** @return HasMany<GraduateLedger, $this> */
     public function graduateLedgers(): HasMany
     {

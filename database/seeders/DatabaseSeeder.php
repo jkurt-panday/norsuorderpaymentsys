@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\BankAccountInfo;
 use App\Models\Membership;
 use App\Models\UACS;
 use App\Models\User;
@@ -95,36 +94,8 @@ class DatabaseSeeder extends Seeder
 
         $this->command->info('Successfully seeded: UACS');
 
-        // $table->string('account_name', 255);
-        // $table->string('fund_cluster', 50);
-        // $table->string('bank_name', 100);
-        // $table->string('account_num', 50)->unique();
-
-        $bankaccount = [
-            [
-                'account_name' => 'NORSU Special Trust Fund 164 - Miscellaneous',
-                'fund_cluster' => 'M-164',
-                'bank_name' => 'DBP Dumaguete',
-                'account_num' => '0740-012653-080',
-            ],
-            [
-                'account_name' => 'NORSU Special Trust Fund 164 - Tuition',
-                'fund_cluster' => 'T-164',
-                'bank_name' => 'DBP Dumaguete',
-                'account_num' => '0740-012637-032',
-            ],
-        ];
-
-        foreach ($bankaccount as $option) {
-            BankAccountInfo::updateOrCreate(
-                ['account_name' => $option['account_name']],
-                $option
-            );
-        }
-
-        $this->command->info(
-            'Successfully seeded: Bank Account Info'
-        );
+        $this->call(BankAccountInfoSeeder::class);
+        $this->command->info('Successfully seeded: Bank Account Info');
 
         $this->command->info(
             'Successfully seeded: Courses'

@@ -208,6 +208,7 @@ class StaffRequestController extends Controller
             'staffInput.bankAccount',
             'staffInput.uacs',
             'staffInput.referenceDocument',
+            'note',
         ]);
         $formInput->student?->append('full_name');
 
@@ -215,7 +216,10 @@ class StaffRequestController extends Controller
             'data' => $formInput,
             'bankAccounts' => BankAccountInfo::orderBy('bank_name')->get(),
             'uacsList' => UACS::select(['id', 'uacs_object_code', 'uacs_sub_object_code', 'account_title'])->orderBy('id')->get(),
-            'paymentOptions' => PaymentDetailOption::orderBy('payment_desc')->get(),
+            'paymentOptions' => PaymentDetailOption::query()
+                ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+                ->orderBy('payment_desc')
+                ->get(),
             'academicTerms' => AcademicTerm::orderByDesc('school_year')->orderBy('semester')->get(['id', 'school_year', 'semester']),
             'courses' => Course::orderBy('course_code')->get(['id', 'course_code', 'course_desc', 'course_college']),
             'memberships' => Membership::orderBy('member_code')->get(['id', 'member_code', 'member_desc']),
@@ -251,6 +255,7 @@ class StaffRequestController extends Controller
                 [
                     'form_input_id' => $formInput->id,
                     'status' => $request->status ?: 'processed',
+                    'processed_at' => now()->toDateString(),
                 ]
             ));
 
@@ -393,20 +398,14 @@ class StaffRequestController extends Controller
             'new_payment_option' => 'nullable|string|max:255',
         ]);
 
-        $customOption = trim((string) ($validated['new_payment_option'] ?? ''));
-
-        if ($customOption !== '') {
-            $paymentOption = PaymentDetailOption::whereRaw('LOWER(payment_desc) = ?', [mb_strtolower($customOption)])->first()
-                ?? PaymentDetailOption::create(['payment_desc' => $customOption]);
-
-            $validated['payment_detail_option_id'] = $paymentOption->id;
-        }
-
-        if (empty($validated['payment_detail_option_id'])) {
+        if (trim((string) ($validated['new_payment_option'] ?? '')) !== '') {
             throw ValidationException::withMessages([
-                'payment_detail_option_id' => ['Please select or add a payment option.'],
+                'new_payment_option' => ['Custom payment options are not allowed. Select an approved payment option.'],
             ]);
         }
+
+        // A blank selection is intentional: it represents N/A when the imported
+        // payment detail is not one of the approved options.
 
         // Handle submission_date to update created_at
         if (!empty($validated['submission_date'])) {
@@ -437,6 +436,25 @@ class StaffRequestController extends Controller
 
             return response()->json(['message' => 'Failed to update request details.'], 500);
         }
+    }
+
+    // ── Request note ─────────────────────────────────────────────────────────
+
+    public function updateNote(Request $request, FormInput $formInput): JsonResponse
+    {
+        $validated = $request->validate(['note' => ['nullable', 'string', 'max:10000']]);
+        $note = DB::transaction(function () use ($validated, $formInput) {
+            $locked = FormInput::query()->lockForUpdate()->findOrFail($formInput->id);
+            $record = $locked->note()->first();
+            if ($record) {
+                $record->update(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null]);
+            } else {
+                $record = $locked->note()->create(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null, 'source_text' => null]);
+            }
+            return $record->fresh();
+        });
+
+        return response()->json(['message' => 'Request note updated successfully.', 'data' => ['form_input_id' => $formInput->id, 'note' => $note]]);
     }
 
     // ── Student search ────────────────────────────────────────────────────────
