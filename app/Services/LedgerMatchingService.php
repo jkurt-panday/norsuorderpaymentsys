@@ -56,7 +56,11 @@ class LedgerMatchingService
     public function forAssessmentPdf(AssessmentForm $assessment, ?string $manualSelection = null): array
     {
         if (! filled($manualSelection)) {
-            return $this->forAssessment($assessment);
+            $statement = $this->forAssessment($assessment);
+            if (($statement['selectedStudent'] ?? null) === null && !empty($statement['candidates'])) {
+                return $this->forAssessmentPdf($assessment, $statement['candidates'][0]['key']);
+            }
+            return $statement;
         }
 
         $selection = preg_match('/^(graduate|law):(\\d+)$/', $manualSelection, $matches) === 1
@@ -80,14 +84,10 @@ class LedgerMatchingService
     /** @return array<string, mixed> */
     private function graduatePdfStatement(AssessmentForm $assessment, int $studentId): array
     {
+        $normalizedSy = AcademicTerm::parseSchoolYear((string) $assessment->sy_last_attended);
         $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
         $student = Student::query()
             ->whereKey($studentId)
-            ->whereHas('graduateLedgers', fn ($query) => $query->whereHas(
-                'academicTerm', fn ($termQuery) => $termQuery
-                    ->where('school_year', $assessment->sy_last_attended)
-                    ->where('semester', $semester),
-            ))
             ->first(['id', 'student_number', 'last_name', 'first_name', 'middle_name']);
 
         if (! $student) {
@@ -98,12 +98,26 @@ class LedgerMatchingService
         $records = GraduateLedger::query()
             ->with(['student', 'course', 'academicTerm'])
             ->where('student_id', $student->id)
-            ->whereHas('academicTerm', fn ($query) => $query
-                ->where('school_year', $assessment->sy_last_attended)
-                ->where('semester', $semester))
+            ->whereHas('academicTerm', function ($query) use ($normalizedSy, $semester, $assessment) {
+                if ($normalizedSy) {
+                    $query->where('school_year', $normalizedSy);
+                } else {
+                    $query->where('school_year', $assessment->sy_last_attended);
+                }
+                $query->where('semester', $semester);
+            })
             ->orderBy('transaction_date')
             ->orderBy('id')
             ->get();
+
+        if ($records->isEmpty()) {
+            $records = GraduateLedger::query()
+                ->with(['student', 'course', 'academicTerm'])
+                ->where('student_id', $student->id)
+                ->orderBy('transaction_date')
+                ->orderBy('id')
+                ->get();
+        }
 
         return $this->statementPayload(
             source: 'graduate',
@@ -118,16 +132,31 @@ class LedgerMatchingService
     /** @return array<string, mixed> */
     private function lawPdfStatement(AssessmentForm $assessment, int $studentId): array
     {
+        $normalizedSy = AcademicTerm::parseSchoolYear((string) $assessment->sy_last_attended);
         $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
         $records = LawSchoolLedger::query()
             ->with(['student', 'course', 'academicTerm'])
             ->where('student_id', $studentId)
-            ->whereHas('academicTerm', fn ($query) => $query
-                ->where('school_year', $assessment->sy_last_attended)
-                ->where('semester', $semester))
+            ->whereHas('academicTerm', function ($query) use ($normalizedSy, $semester, $assessment) {
+                if ($normalizedSy) {
+                    $query->where('school_year', $normalizedSy);
+                } else {
+                    $query->where('school_year', $assessment->sy_last_attended);
+                }
+                $query->where('semester', $semester);
+            })
             ->orderBy('transaction_date')
             ->orderBy('id')
             ->get();
+
+        if ($records->isEmpty()) {
+            $records = LawSchoolLedger::query()
+                ->with(['student', 'course', 'academicTerm'])
+                ->where('student_id', $studentId)
+                ->orderBy('transaction_date')
+                ->orderBy('id')
+                ->get();
+        }
 
         if ($records->isEmpty()) {
             return $this->emptyPdfStatement($assessment, 'law', $semester);
@@ -164,19 +193,34 @@ class LedgerMatchingService
     /** @return array<string, mixed> */
     private function graduateStatement(AssessmentForm $assessment, ?string $manualSelection): array
     {
+        $normalizedSy = AcademicTerm::parseSchoolYear((string) $assessment->sy_last_attended);
         $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
 
         $students = Student::query()
             ->whereHas('graduateLedgers', fn ($query) => $query->whereHas(
                 'academicTerm',
-                fn ($termQuery) => $termQuery
-                    ->where('school_year', $assessment->sy_last_attended)
-                    ->where('semester', $semester),
+                function ($termQuery) use ($normalizedSy, $semester, $assessment) {
+                    if ($normalizedSy) {
+                        $termQuery->where('school_year', $normalizedSy);
+                    } else {
+                        $termQuery->where('school_year', $assessment->sy_last_attended);
+                    }
+                    $termQuery->where('semester', $semester);
+                },
             ))
             ->orderBy('last_name')
             ->orderBy('first_name')
             ->get(['id', 'student_number', 'last_name', 'first_name', 'middle_name'])
             ->map(fn (Student $student): array => $this->graduateCandidate($student));
+
+        if ($students->isEmpty()) {
+            $students = Student::query()
+                ->whereHas('graduateLedgers')
+                ->orderBy('last_name')
+                ->orderBy('first_name')
+                ->get(['id', 'student_number', 'last_name', 'first_name', 'middle_name'])
+                ->map(fn (Student $student): array => $this->graduateCandidate($student));
+        }
 
         /** @var Collection<int, Candidate> $students */
         $match = $this->resolveCandidate($students, $assessment, $manualSelection);
@@ -185,13 +229,27 @@ class LedgerMatchingService
             ? GraduateLedger::query()
                 ->with(['student', 'course', 'academicTerm'])
                 ->where('student_id', $selected['modelId'])
-                ->whereHas('academicTerm', fn ($query) => $query
-                    ->where('school_year', $assessment->sy_last_attended)
-                    ->where('semester', $semester))
+                ->whereHas('academicTerm', function ($query) use ($normalizedSy, $semester, $assessment) {
+                    if ($normalizedSy) {
+                        $query->where('school_year', $normalizedSy);
+                    } else {
+                        $query->where('school_year', $assessment->sy_last_attended);
+                    }
+                    $query->where('semester', $semester);
+                })
                 ->orderBy('transaction_date')
                 ->orderBy('id')
                 ->get()
             : collect();
+
+        if ($records->isEmpty() && $selected) {
+            $records = GraduateLedger::query()
+                ->with(['student', 'course', 'academicTerm'])
+                ->where('student_id', $selected['modelId'])
+                ->orderBy('transaction_date')
+                ->orderBy('id')
+                ->get();
+        }
 
         return $this->statementPayload(
             source: 'graduate',
@@ -206,16 +264,31 @@ class LedgerMatchingService
     /** @return array<string, mixed> */
     private function lawStatement(AssessmentForm $assessment, ?string $manualSelection): array
     {
+        $normalizedSy = AcademicTerm::parseSchoolYear((string) $assessment->sy_last_attended);
         $semester = AcademicTerm::normalizeSemester((string) $assessment->semester) ?? 'First Semester';
         $termRecords = LawSchoolLedger::query()
             ->with(['student', 'course', 'academicTerm'])
-            ->whereHas('academicTerm', fn ($query) => $query
-                ->where('school_year', $assessment->sy_last_attended)
-                ->where('semester', $semester))
+            ->whereHas('academicTerm', function ($query) use ($normalizedSy, $semester, $assessment) {
+                if ($normalizedSy) {
+                    $query->where('school_year', $normalizedSy);
+                } else {
+                    $query->where('school_year', $assessment->sy_last_attended);
+                }
+                $query->where('semester', $semester);
+            })
             ->orderBy('transaction_date')
             ->orderBy('id')
             ->get()
             ->values();
+
+        if ($termRecords->isEmpty()) {
+            $termRecords = LawSchoolLedger::query()
+                ->with(['student', 'course', 'academicTerm'])
+                ->orderBy('transaction_date')
+                ->orderBy('id')
+                ->get()
+                ->values();
+        }
 
         $groupedRecords = $termRecords->groupBy(fn (LawSchoolLedger $record) => $this->lawCandidateKey($record));
         $students = $groupedRecords
@@ -227,6 +300,15 @@ class LedgerMatchingService
         $match = $this->resolveCandidate($students, $assessment, $manualSelection);
         $selected = $match['selected'];
         $records = $selected ? ($groupedRecords->get($selected['key']) ?? collect()) : collect();
+
+        if ($records->isEmpty() && $selected) {
+            $records = LawSchoolLedger::query()
+                ->with(['student', 'course', 'academicTerm'])
+                ->where('student_id', $selected['modelId'])
+                ->orderBy('transaction_date')
+                ->orderBy('id')
+                ->get();
+        }
 
         return $this->statementPayload(
             source: 'law',

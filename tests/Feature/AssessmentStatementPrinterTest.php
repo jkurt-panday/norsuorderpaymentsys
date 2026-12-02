@@ -272,6 +272,53 @@ class AssessmentStatementPrinterTest extends TestCase
         $this->assertSame([], $statement['records']);
     }
 
+    public function test_soa_print_succeeds_without_ledger_student_selection_when_candidates_exist(): void
+    {
+        Pdf::fake();
+
+        $staff = User::factory()->staff()->create();
+        $assessment = $this->assessment([
+            'enrolled_under' => 'Graduate',
+            'student_id' => 'NON-MATCHED',
+        ]);
+        $student = Student::create([
+            'student_number' => '2026-CANDIDATE',
+            'last_name' => 'Candidate',
+            'first_name' => 'First',
+        ]);
+        $course = $this->course('MBA', 'Graduate School', 'Master of Business Administration');
+        $term = $this->academicTerm('2025-2026', 'First Semester', 1);
+
+        $this->graduateRecord($student, $course, $term, 'ar', 1000, 'AR-CANDIDATE');
+
+        $this->actingAs($staff)
+            ->get(route('staff.assessments.print_soa', ['assessment' => $assessment->id]))
+            ->assertOk();
+
+        Pdf::assertRespondedWithPdf(function (PdfBuilder $pdf): bool {
+            return $pdf->viewData['ledgerStatement']['selectedStudent']['studentId'] === '2026-CANDIDATE';
+        });
+    }
+
+    public function test_soa_print_succeeds_with_fallback_when_no_ledger_student_exists(): void
+    {
+        Pdf::fake();
+
+        $staff = User::factory()->staff()->create();
+        $assessment = $this->assessment([
+            'enrolled_under' => 'Graduate',
+            'student_id' => 'NON-EXISTENT',
+        ]);
+
+        $this->actingAs($staff)
+            ->get(route('staff.assessments.print_soa', ['assessment' => $assessment->id]))
+            ->assertOk();
+
+        Pdf::assertRespondedWithPdf(function (PdfBuilder $pdf): bool {
+            return $pdf->viewData['ledgerStatement']['selectedStudent'] !== null;
+        });
+    }
+
     private function assessment(array $attributes): AssessmentForm
     {
         $course = Courses::create([
