@@ -368,9 +368,6 @@ importers:
       '@eslint/js':
         specifier: ^9.19.0
         version: 9.39.5
-      '@laravel/vite-plugin-wayfinder':
-        specifier: ^0.1.11
-        version: 0.1.11
       '@stylistic/eslint-plugin':
         specifier: ^5.10.0
         version: 5.10.0(eslint@9.39.5(jiti@2.7.0)(supports-color@10.2.2))
@@ -834,9 +831,6 @@ packages:
         optional: true
       vue:
         optional: true
-
-  '@laravel/vite-plugin-wayfinder@0.1.11':
-    resolution: {integrity: sha512-KU7g7+2aVs3OzvdD9RtZaIwh2Bydk/bCzjFDz8G+G6QfloTJpmgF9jTJrrlyqGspi8DhgNYGzSReMwHQKY2OCg==}
 
   '@napi-rs/wasm-runtime@1.2.3':
     resolution: {integrity: sha512-UMduMbqO5s5zF2NkNacMT/yK5Y5QiKvWr2+50bzIIxFDwVJ2h49b+oyjaCGPhJxd2/gC2x39EHv/gHVuu36x2Q==}
@@ -4655,8 +4649,6 @@ snapshots:
       '@simplewebauthn/browser': 13.3.0
     optionalDependencies:
       react: 19.2.8
-
-  '@laravel/vite-plugin-wayfinder@0.1.11': {}
 
   '@napi-rs/wasm-runtime@1.2.3(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)':
     dependencies:
