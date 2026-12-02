@@ -20,6 +20,7 @@ class AuthController extends Controller
             'data' => [
                 'id'    => $user->id,
                 'name'  => $user->name,
+                'code_name' => $user->code_name,
                 'email' => $user->email,
                 'role'  => $user->role,
             ],

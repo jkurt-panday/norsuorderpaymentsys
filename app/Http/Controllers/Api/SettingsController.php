@@ -19,7 +19,7 @@ class SettingsController extends Controller
         }
         $user->save();
 
-        return response()->json(['message' => 'Profile updated successfully.', 'data' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'role' => $user->role]]);
+        return response()->json(['message' => 'Profile updated successfully.', 'data' => ['id' => $user->id, 'name' => $user->name, 'code_name' => $user->code_name, 'email' => $user->email, 'role' => $user->role]]);
     }
 
     public function password(PasswordUpdateRequest $request): JsonResponse

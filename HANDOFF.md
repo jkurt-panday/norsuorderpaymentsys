@@ -1,5 +1,5 @@
 # HANDOFF — NORSU Order Payment System
-_Updated: Thu Nov 26 2026_
+_Updated: Wed Dec 02 2026_
 
 ## Core Standard & Philosophy
 Strict adherence to modern web standards across UX, DX, and AX (responsive, accessible, clean architecture, REST/CORS contracts).
@@ -16,6 +16,7 @@ Strict adherence to modern web standards across UX, DX, and AX (responsive, acce
 - `courses.course_college`: `Graduate School` or `School of Law`. Shared `academic_terms`.
 - Importers use chunked (1,000-row) two-pass bulk resolution.
 - `assessment_forms.enrolled_under` is an independent form value (default "Undergraduate" in both public forms), NOT derived from the student record or course college; backend stores it verbatim and `LedgerMatchingService` needs exactly "Graduate"/"School of Law" to pick a ledger. Staff detail page shows it read-only.
+- `users.code_name` is a required admin-set 3-letter uppercase code; both ledgers' `Input By` shows spreadsheet text first, then only that code (never the full name); users without a code show `—`.
 
 ## Current State & API Parity (100% Ported)
 - **Backend API v1:** Endpoints completed for auth, public OP & assessments, staff operational requests & dashboard metrics, cashier workflows, supporting documents, admin user & activity management, master data CRUD, ledgers (graduate & law), balance calculations, PDF statements.
@@ -34,7 +35,9 @@ Strict adherence to modern web standards across UX, DX, and AX (responsive, acce
 - **Test Suite:** Vitest and Laravel test suites (`LedgerCrudTest`, `LedgerImportTest`, etc.) passing cleanly.
 - **Staff OP Student Matching & Unlink:** Link, unlink, and create+link students for ledger courses in SPA detail dialog with inline errors (monolith parity).
 - **Ledger data cleared 2026-11-26 then re-imported:** `assessment_forms.course_id` is `ON DELETE CASCADE`, so deleting GS/Law courses also deletes referencing assessments.
-- **Soft-delete migrations applied 2026-11-26:** `user_profiles` + 15 domain tables now have `deleted_at`; the 2026_11_20 migration is idempotent (skips existing columns). Law's `inputByUser()` still lacks Graduate's `without('profile')` workaround. One migration pending: Google Drive fields on supporting documents.
+- **Soft-delete migrations applied 2026-11-26:** `user_profiles` + 15 domain tables now have `deleted_at`; the 2026_11_20 migration is idempotent (skips existing columns). Law's `inputByUser()` now mirrors Graduate's `without('profile')` workaround. One migration pending: Google Drive fields on supporting documents.
+- **User code names (2026-12-02):** Required in both admin UIs (SPA + Inertia); migration `2026_12_02_010000`. All `inputByUser` eager loads select `id,name,code_name`, otherwise the code silently resolves to null.
 
 ## Next Actions
 - Verify ledger transaction edit in SPA: open Graduate or Law ledger, click edit on a row, update particulars/amount, save → verify 200 OK and updated table row.
+- Run `php artisan migrate` to add `users.code_name`, assign codes to existing staff accounts as needed, then spot-check Graduate/Law Input By column.

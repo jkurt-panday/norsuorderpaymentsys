@@ -32,7 +32,7 @@ class SecurityControlsTest extends TestCase
         $staff = User::factory()->staff()->create();
         $this->actingAs($staff)->get('/admin/users')->assertRedirect();
         $this->actingAs($staff)->post('/admin/users', [
-            'name' => 'Injected', 'email' => 'injected@example.com', 'password' => 'Password1!', 'role' => 'admin',
+            'name' => 'Injected', 'code_name' => 'INJ', 'email' => 'injected@example.com', 'password' => 'Password1!', 'role' => 'admin',
         ])->assertRedirect();
         $this->assertDatabaseMissing('users', ['email' => 'injected@example.com']);
     }

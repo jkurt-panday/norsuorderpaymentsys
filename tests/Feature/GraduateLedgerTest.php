@@ -146,8 +146,8 @@ class GraduateLedgerTest extends TestCase
 
         $response->assertRedirect('/graduate-ledger');
         $this->assertDatabaseHas('students', [
-            'last_name' => 'Legacy',
-            'first_name' => 'Student',
+            'last_name' => 'LEGACY',
+            'first_name' => 'STUDENT',
             'student_number' => null,
         ]);
     }
@@ -450,9 +450,9 @@ class GraduateLedgerTest extends TestCase
                 ->where('record.is_imported', true));
     }
 
-    public function test_ledger_display_and_export_use_imported_text_or_the_user_name_fallback(): void
+    public function test_ledger_display_and_export_use_imported_text_or_the_user_code_name(): void
     {
-        $user = User::factory()->staff()->create(['name' => 'Ledger Encoder']);
+        $user = User::factory()->staff()->create(['name' => 'Ledger Encoder', 'code_name' => 'LDE']);
         $student = Student::create(['last_name' => 'Display', 'first_name' => 'Student']);
         $course = $this->graduateCourse('MSIT');
         $term = AcademicTerm::create([
@@ -481,7 +481,7 @@ class GraduateLedgerTest extends TestCase
             'imported_input_by' => '',
         ]);
 
-        $this->assertSame('Ledger Encoder', $manual->inputByDisplay());
+        $this->assertSame('LDE', $manual->inputByDisplay());
         $this->assertSame('ABC', $imported->inputByDisplay());
         $this->assertSame('', $blank->inputByDisplay());
 
@@ -493,7 +493,14 @@ class GraduateLedgerTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->where('records.data.0.inputBy', '')
                 ->where('records.data.1.inputBy', 'ABC')
-                ->where('records.data.2.inputBy', 'Ledger Encoder'));
+                ->where('records.data.2.inputBy', 'LDE'));
+
+        $noCodeUser = User::factory()->staff()->create(['name' => 'No Code User', 'code_name' => null]);
+        $noCode = GraduateLedger::create(array_merge($base, [
+            'reference_number' => 'NO-CODE',
+            'input_by' => $noCodeUser->id,
+        ]));
+        $this->assertSame('', $noCode->inputByDisplay());
     }
 
     public function test_index_filters_records_by_student_and_academic_term_balance_status(): void
