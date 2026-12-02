@@ -33,7 +33,8 @@ Strict adherence to modern web standards across UX, DX, and AX (responsive, acce
 - **Ledger blank/continuation import rows:** Empty template rows skipped, continuation rows inherit context.
 - **Test Suite:** Vitest and Laravel test suites (`LedgerCrudTest`, `LedgerImportTest`, etc.) passing cleanly.
 - **Staff OP Student Matching & Unlink:** Link, unlink, and create+link students for ledger courses in SPA detail dialog with inline errors (monolith parity).
-- **Ledger data cleared 2026-11-26:** graduate/law ledgers, students, academic terms and GS/Law courses are empty; `assessment_forms.course_id` is `ON DELETE CASCADE`, so deleting courses also deletes referencing assessments.
+- **Ledger data cleared 2026-11-26 then re-imported:** `assessment_forms.course_id` is `ON DELETE CASCADE`, so deleting GS/Law courses also deletes referencing assessments.
+- **Soft-delete migrations applied 2026-11-26:** `user_profiles` + 15 domain tables now have `deleted_at`; the 2026_11_20 migration is idempotent (skips existing columns). Law's `inputByUser()` still lacks Graduate's `without('profile')` workaround. One migration pending: Google Drive fields on supporting documents.
 
 ## Next Actions
 - Verify ledger transaction edit in SPA: open Graduate or Law ledger, click edit on a row, update particulars/amount, save → verify 200 OK and updated table row.

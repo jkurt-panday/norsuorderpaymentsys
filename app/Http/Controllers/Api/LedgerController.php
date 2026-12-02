@@ -1179,22 +1179,4 @@ class LedgerController extends Controller
                 'academic_term_id' => $record->academic_term_id,
                 'entry_type' => 'adjustment',
                 'units' => null,
-                'transaction_date' => now()->toDateString(),
-                'reference_number' => 'HONOR-'.$referencePrefix.'-'.$record->id,
-                'particulars' => $particulars,
-                'rate' => 0,
-                'amount' => $discountAmount,
-                'remarks' => 'Latin honor discount applied to AR #'.$record->id,
-                'status' => 'Applied',
-                'latin_honor' => $latinHonor,
-                'discount_amount' => 0,
-                'input_by' => auth()->id(),
-            ]);
-        });
-
-        return response()->json([
-            'message' => "{$honorName} discount of ₱".number_format($discountAmount, 2).' applied successfully.',
-            'record_id' => $record->id,
-        ]);
-    }
-}
+             
