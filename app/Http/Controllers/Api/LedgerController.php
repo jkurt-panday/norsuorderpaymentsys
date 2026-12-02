@@ -298,10 +298,29 @@ class LedgerController extends Controller
     public function update(Request $request, int|string $id): JsonResponse
     {
         $ledger = (string) $request->route('ledger');
-        $record = $this->model($ledger)::findOrFail((int) $id);
-        $record->update($this->validated($request, $ledger, $record->id));
+        $model = $this->model($ledger);
 
-        return response()->json(['message' => 'Ledger transaction updated successfully.', 'data' => $this->row($record->refresh()->load(['student', 'course', 'academicTerm']))]);
+        $record = $model::findOrFail((int) $id);
+        $data = $this->validated($request, $ledger, $record->id);
+
+        if (! array_key_exists('status', $data) || $data['status'] === null) {
+            $data['status'] = $record->status;
+        }
+
+        $data['input_by'] = $record->input_by;
+
+        DB::transaction(function () use ($ledger, $model, $record, $data): void {
+            $locked = $model::query()->lockForUpdate()->findOrFail($record->id);
+            $this->syncScholarshipTwinOnUpdate($ledger, $locked, $data);
+            $locked->update($data);
+        });
+
+        $fresh = $model::with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])->findOrFail($record->id);
+
+        return response()->json([
+            'message' => 'Ledger transaction updated successfully.',
+            'data' => $this->row($fresh),
+        ]);
     }
 
     public function show(Request $request, int|string $id): JsonResponse
@@ -768,6 +787,174 @@ class LedgerController extends Controller
     }
 
     /**
+     * Keep scholarship adjustment twins consistent when an AR is updated.
+     * Blocks ambiguous/destructive changes; recalculates twins in-transaction.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function syncScholarshipTwinOnUpdate(string $ledger, GraduateLedger|LawSchoolLedger $record, array &$data): void
+    {
+        $originalEntryType = strtolower(trim((string) $record->entry_type));
+        $newEntryType = strtolower(trim((string) ($data['entry_type'] ?? $record->entry_type)));
+
+        if ($ledger === 'graduate') {
+            $this->syncGraduateMembershipTwin($record, $originalEntryType, $newEntryType, $data);
+            return;
+        }
+
+        if ($ledger === 'law') {
+            $this->syncLawHonorTwin($record, $originalEntryType, $newEntryType, $data);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function syncGraduateMembershipTwin(GraduateLedger|LawSchoolLedger $record, string $originalEntryType, string $newEntryType, array &$data): void
+    {
+        $hadDiscount = $originalEntryType === 'ar'
+            && filled($record->membership)
+            && (float) ($record->discount_amount ?? 0) > 0;
+
+        if (! $hadDiscount) {
+            return;
+        }
+
+        if ($newEntryType !== 'ar') {
+            abort(422, 'Remove the applied scholarship discount before changing this AR to another entry type.');
+        }
+
+        $newMembership = $data['membership'] ?? $record->membership;
+        if ($newMembership !== $record->membership) {
+            abort(422, 'Remove/reapply the membership scholarship before changing its membership type.');
+        }
+
+        $twin = $this->findGraduateMembershipTwin($record);
+        if (! $twin) {
+            abort(422, 'The membership scholarship adjustment twin could not be found. Please resolve the discount manually before editing this AR.');
+        }
+
+        $newAmount = abs((float) ($data['amount'] ?? $record->amount));
+        $data['membership'] = $record->membership;
+        $data['discount_amount'] = $newAmount;
+
+        $twin->update([
+            'student_id' => (int) ($data['student_id'] ?? $record->student_id),
+            'course_id' => (int) ($data['course_id'] ?? $record->course_id),
+            'academic_term_id' => (int) ($data['academic_term_id'] ?? $record->academic_term_id),
+            'units' => $data['units'] ?? $record->units,
+            'reference_number' => $data['reference_number'] ?? $record->reference_number,
+            'particulars' => $data['particulars'] ?? $record->particulars ?? 'Tuition',
+            'rate' => $data['rate'] ?? $record->rate,
+            'amount' => $newAmount,
+            'remarks' => array_key_exists('remarks', $data) ? $data['remarks'] : $record->remarks,
+            'membership' => $record->membership,
+        ]);
+    }
+
+    private function findGraduateMembershipTwin(GraduateLedger|LawSchoolLedger $record): ?GraduateLedger
+    {
+        $query = GraduateLedger::query()
+            ->where('entry_type', 'adjustment')
+            ->where('status', 'ADJUSTMENT')
+            ->where('student_id', $record->student_id)
+            ->where('academic_term_id', $record->academic_term_id)
+            ->where('membership', $record->membership);
+
+        if ($record->course_id !== null) {
+            $query->where('course_id', $record->course_id);
+        }
+
+        if ($record->reference_number !== null && $record->reference_number !== '') {
+            $query->where('reference_number', $record->reference_number);
+        } else {
+            $query->whereNull('reference_number');
+        }
+
+        $matches = $query->lockForUpdate()->get();
+
+        if ($matches->count() === 1) {
+            return $matches->first();
+        }
+
+        $amount = abs((float) ($record->discount_amount ?? 0));
+        $amountMatches = $matches->filter(fn (GraduateLedger $row) => abs((float) $row->amount - $amount) < 0.01)->values();
+
+        return $amountMatches->count() === 1 ? $amountMatches->first() : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function syncLawHonorTwin(GraduateLedger|LawSchoolLedger $record, string $originalEntryType, string $newEntryType, array &$data): void
+    {
+        $twin = $this->findLawHonorTwin($record);
+        $hadDiscount = $originalEntryType === 'ar'
+            && (filled($record->latin_honor) || $twin !== null || (float) ($record->discount_amount ?? 0) > 0);
+
+        if (! $hadDiscount) {
+            return;
+        }
+
+        if ($newEntryType !== 'ar') {
+            abort(422, 'Remove the applied Latin honor discount before changing this AR to another entry type.');
+        }
+
+        $newHonor = $data['latin_honor'] ?? $record->latin_honor;
+        if ($newHonor !== $record->latin_honor) {
+            abort(422, 'Remove/reapply the Latin honor discount before changing its honor type.');
+        }
+
+        if (! $twin) {
+            abort(422, 'The Latin honor scholarship adjustment twin could not be found. Please resolve the discount manually before editing this AR.');
+        }
+
+        $percentage = match ($record->latin_honor) {
+            'SUMMA' => 100,
+            'MAGNA' => 75,
+            'CUM_LAUDE' => 50,
+            default => 0,
+        };
+        $newAmount = round(abs((float) ($data['amount'] ?? $record->amount)) * $percentage / 100, 2);
+
+        $data['latin_honor'] = $record->latin_honor;
+        $data['discount_amount'] = $newAmount;
+
+        $referencePrefix = match ($record->latin_honor) {
+            'SUMMA' => 'SUM',
+            'MAGNA' => 'MAG',
+            'CUM_LAUDE' => 'CUM',
+            default => 'HON',
+        };
+        $particulars = match ($record->latin_honor) {
+            'SUMMA' => 'Summa Cum Laude Scholarship (100%)',
+            'MAGNA' => 'Magna Cum Laude Scholarship (75%)',
+            'CUM_LAUDE' => 'Cum Laude Scholarship (50%)',
+            default => 'Latin Honor Scholarship',
+        };
+
+        $twin->update([
+            'student_id' => (int) ($data['student_id'] ?? $record->student_id),
+            'course_id' => (int) ($data['course_id'] ?? $record->course_id),
+            'academic_term_id' => (int) ($data['academic_term_id'] ?? $record->academic_term_id),
+            'reference_number' => 'HONOR-'.$referencePrefix.'-'.$record->id,
+            'particulars' => $particulars,
+            'amount' => $newAmount,
+            'remarks' => 'Latin honor discount applied to AR #'.$record->id,
+            'latin_honor' => $record->latin_honor,
+        ]);
+    }
+
+    private function findLawHonorTwin(GraduateLedger|LawSchoolLedger $record): ?LawSchoolLedger
+    {
+        return LawSchoolLedger::query()
+            ->where('entry_type', 'adjustment')
+            ->where('reference_number', 'like', 'HONOR-%-'.$record->id)
+            ->lockForUpdate()
+            ->first();
+    }
+
+    /**
      * Whether a fresh AR should receive an inline membership scholarship plus
      * its matching adjustment twin. Membership columns exist on the graduate
      * ledger only, so the law ledger never qualifies.
@@ -910,8 +1097,17 @@ class LedgerController extends Controller
         ], [
             'new_student.student_number.unique' => 'This Student ID is already registered. Select the existing student instead.',
         ]);
-        $data['input_by'] = $request->user()?->id;
-        $data['status'] ??= $ledger === 'law' ? 'Paid' : 'posted';
+        $isUpdate = $ignore !== null;
+
+        if ($isUpdate) {
+            unset($data['input_by']);
+        } else {
+            $data['input_by'] = $request->user()?->id;
+        }
+
+        if (! $isUpdate) {
+            $data['status'] ??= $ledger === 'law' ? 'Paid' : 'posted';
+        }
 
         if ($ledger !== 'graduate' || ($data['entry_type'] ?? null) !== 'ar') {
             unset($data['membership']);
