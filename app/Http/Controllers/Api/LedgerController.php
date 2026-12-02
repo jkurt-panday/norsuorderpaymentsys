@@ -409,6 +409,11 @@ class LedgerController extends Controller
         $ledger = (string) $request->route('ledger');
         $table = $ledger === 'graduate' ? 'graduate_ledgers' : 'law_school_ledgers';
 
+        $studentIds = DB::table($table)
+            ->whereNotNull('student_id')
+            ->distinct()
+            ->pluck('student_id');
+
         $latestCourses = DB::table($table)
             ->select('student_id', DB::raw('MAX(course_id) as last_course_id'))
             ->whereNotNull('student_id')
@@ -417,7 +422,8 @@ class LedgerController extends Controller
             ->pluck('last_course_id', 'student_id')
             ->toArray();
 
-        $students = Student::orderBy('last_name')
+        $students = Student::whereIn('id', $studentIds)
+            ->orderBy('last_name')
             ->get(['id', 'student_number', 'last_name', 'first_name', 'middle_name'])
             ->map(fn (Student $s): array => [
                 'id' => $s->id,
@@ -428,27 +434,6 @@ class LedgerController extends Controller
             ->values();
 
         return response()->json(['data' => $students]);
-    }
-
-    public function roster(Request $request): JsonResponse
-    {
-        $ledger = (string) $request->route('ledger');
-        $relationship = $ledger === 'graduate' ? 'graduateLedgers' : 'lawSchoolLedgers';
-
-        $students = Student::query()
-            ->whereHas($relationship)
-            ->orderBy('last_name')
-            ->orderBy('first_name')
-            ->get(['id', 'student_number', 'email', 'first_name', 'middle_name', 'last_name']);
-
-        return response()->json([
-            'data' => $students->map(fn (Student $student) => [
-                'id' => $student->id,
-                'student_number' => $student->student_number,
-                'name' => $student->full_name,
-                'email' => $student->email,
-            ])->values(),
-        ]);
     }
 
     public function import(Request $request): JsonResponse
@@ -949,7 +934,7 @@ class LedgerController extends Controller
         }
 
         $newStudent = $data['new_student'];
-        $student = Student::create([
+        $student = Student::canonicalFirstOrCreate([
             'student_number' => filled($newStudent['student_number'] ?? null)
                 ? trim((string) $newStudent['student_number'])
                 : null,

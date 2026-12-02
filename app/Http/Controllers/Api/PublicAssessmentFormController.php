@@ -48,16 +48,14 @@ class PublicAssessmentFormController extends Controller
              $referenceNumber = $this->referenceNumberService->assess_ref_gen();
 
              // Preserve existing student profiles while registering new student email data.
-             Student::query()->firstOrCreate(
-                 ['student_number' => $validated['student_id']],
-                 [
-                     'email' => $validated['email'],
-                     'first_name' => $validated['first_name'],
-                     'middle_name' => $validated['middle_name'] ?? null,
-                     'last_name' => $validated['last_name'],
-                     'contact_num' => $validated['contact_num'],
-                 ],
-             );
+             Student::canonicalFirstOrCreate([
+                 'student_number' => $validated['student_id'],
+                 'email' => $validated['email'],
+                 'first_name' => $validated['first_name'],
+                 'middle_name' => $validated['middle_name'] ?? null,
+                 'last_name' => $validated['last_name'],
+                 'contact_num' => $validated['contact_num'],
+             ]);
 
              $assessment = AssessmentForm::query()->create([
                 'reference_number' => $referenceNumber,

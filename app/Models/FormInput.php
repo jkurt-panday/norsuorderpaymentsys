@@ -97,6 +97,12 @@ class FormInput extends Model
         return $this->hasOne(StaffInput::class);
     }
 
+    /** @return HasOne<FormInputNote, $this> */
+    public function note(): HasOne
+    {
+        return $this->hasOne(FormInputNote::class);
+    }
+
     // Accessor for formatted reference number
     public function getFormattedReferenceNumberAttribute(): string
     {

@@ -48,9 +48,17 @@ UACS-List-of-Sub-Object-Code-2016.xlsx
 UACS CODE - ACCTG.xlsx
 UACS CODE ACCTG.xlsx
 .env
+.env.bak
 .vite.config.ts
 *.md
 .docker-compose.yml
 /manual
 .snyk
 HANDOFF.md
+
+# Agent metadata and instruction files
+.agent/
+.agents/
+**/.agent/
+**/.agents/
+

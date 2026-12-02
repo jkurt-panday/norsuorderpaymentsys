@@ -208,6 +208,7 @@ class StaffRequestController extends Controller
             'staffInput.bankAccount',
             'staffInput.uacs',
             'staffInput.referenceDocument',
+            'note',
         ]);
         $formInput->student?->append('full_name');
 
@@ -215,7 +216,10 @@ class StaffRequestController extends Controller
             'data' => $formInput,
             'bankAccounts' => BankAccountInfo::orderBy('bank_name')->get(),
             'uacsList' => UACS::select(['id', 'uacs_object_code', 'uacs_sub_object_code', 'account_title'])->orderBy('id')->get(),
-            'paymentOptions' => PaymentDetailOption::orderBy('payment_desc')->get(),
+            'paymentOptions' => PaymentDetailOption::query()
+                ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+                ->orderBy('payment_desc')
+                ->get(),
             'academicTerms' => AcademicTerm::orderByDesc('school_year')->orderBy('semester')->get(['id', 'school_year', 'semester']),
             'courses' => Course::orderBy('course_code')->get(['id', 'course_code', 'course_desc', 'course_college']),
             'memberships' => Membership::orderBy('member_code')->get(['id', 'member_code', 'member_desc']),
@@ -251,6 +255,7 @@ class StaffRequestController extends Controller
                 [
                     'form_input_id' => $formInput->id,
                     'status' => $request->status ?: 'processed',
+                    'processed_at' => now()->toDateString(),
                 ]
             ));
 
@@ -393,20 +398,14 @@ class StaffRequestController extends Controller
             'new_payment_option' => 'nullable|string|max:255',
         ]);
 
-        $customOption = trim((string) ($validated['new_payment_option'] ?? ''));
-
-        if ($customOption !== '') {
-            $paymentOption = PaymentDetailOption::whereRaw('LOWER(payment_desc) = ?', [mb_strtolower($customOption)])->first()
-                ?? PaymentDetailOption::create(['payment_desc' => $customOption]);
-
-            $validated['payment_detail_option_id'] = $paymentOption->id;
-        }
-
-        if (empty($validated['payment_detail_option_id'])) {
+        if (trim((string) ($validated['new_payment_option'] ?? '')) !== '') {
             throw ValidationException::withMessages([
-                'payment_detail_option_id' => ['Please select or add a payment option.'],
+                'new_payment_option' => ['Custom payment options are not allowed. Select an approved payment option.'],
             ]);
         }
+
+        // A blank selection is intentional: it represents N/A when the imported
+        // payment detail is not one of the approved options.
 
         // Handle submission_date to update created_at
         if (!empty($validated['submission_date'])) {
@@ -437,6 +436,25 @@ class StaffRequestController extends Controller
 
             return response()->json(['message' => 'Failed to update request details.'], 500);
         }
+    }
+
+    // ── Request note ─────────────────────────────────────────────────────────
+
+    public function updateNote(Request $request, FormInput $formInput): JsonResponse
+    {
+        $validated = $request->validate(['note' => ['nullable', 'string', 'max:10000']]);
+        $note = DB::transaction(function () use ($validated, $formInput) {
+            $locked = FormInput::query()->lockForUpdate()->findOrFail($formInput->id);
+            $record = $locked->note()->first();
+            if ($record) {
+                $record->update(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null]);
+            } else {
+                $record = $locked->note()->create(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null, 'source_text' => null]);
+            }
+            return $record->fresh();
+        });
+
+        return response()->json(['message' => 'Request note updated successfully.', 'data' => ['form_input_id' => $formInput->id, 'note' => $note]]);
     }
 
     // ── Student search ────────────────────────────────────────────────────────
@@ -648,6 +666,8 @@ class StaffRequestController extends Controller
 
     public function bulkEmailOp(Request $request): JsonResponse
     {
+        set_time_limit(300);
+        ini_set('max_execution_time', '300');
         $validated = $request->validate([
             'form_input_ids' => ['required', 'array', 'min:1'],
             'form_input_ids.*' => ['integer', 'exists:form_inputs,id'],
@@ -657,6 +677,28 @@ class StaffRequestController extends Controller
         ]);
 
         $requestedIds = array_values(array_unique(array_map('intval', $validated['form_input_ids'])));
+
+        // Reset stuck pending emails (older than queue window) so they can be re-queued
+        StaffInput::whereIn('form_input_id', $requestedIds)
+            ->where('email_status', 'pending')
+            ->where('email_queued_at', '<', now()->subMinutes(StaffInputController::EMAIL_QUEUE_WINDOW_MINUTES))
+            ->update(['email_status' => null, 'email_queued_at' => null, 'email_error' => null]);
+
+        // Prevent duplicate processing: skip IDs already sent within the last minute
+        $recentlySent = StaffInput::whereIn('form_input_id', $requestedIds)
+            ->where('email_status', 'sent')
+            ->where('updated_at', '>=', now()->subMinute())
+            ->pluck('form_input_id')
+            ->all();
+        $requestedIds = array_values(array_diff($requestedIds, $recentlySent));
+
+        if (empty($requestedIds)) {
+            return response()->json([
+                'message' => 'All selected emails were already sent recently.',
+                'form_input_ids' => [],
+                'total' => 0,
+            ]);
+        }
 
         $eligibleIds = FormInput::whereKey($requestedIds)
             ->whereNotNull('email')
@@ -672,7 +714,7 @@ class StaffRequestController extends Controller
             ->pluck('form_input_id')
             ->all();
 
-        $queueIds = array_values(array_diff($eligibleIds, $alreadyQueued));
+        $queueIds = array_values(array_unique(array_diff($eligibleIds, $alreadyQueued)));
 
         $now = now();
 
@@ -738,105 +780,6 @@ class StaffRequestController extends Controller
         }
 
         return $pdf->stream("OP-{$formInput->reference_number}.pdf");
-    }
-
-    // ── Staff Dashboard ───────────────────────────────────────────────────────
-
-    public function dashboard(Request $request): JsonResponse
-    {
-        $startDate = now()->subDays(29)->startOfDay();
-        $statusCounts = StaffInput::query()
-            ->selectRaw('status, count(*) as count')
-            ->groupBy('status')
-            ->pluck('count', 'status');
-
-        $latestByStatus = StaffInput::query()
-            ->selectRaw('status, MAX(created_at) as latest')
-            ->groupBy('status')
-            ->pluck('latest', 'status');
-
-        $unprocessedStats = FormInput::query()
-            ->whereDoesntHave('staffInput')
-            ->selectRaw('count(*) as count, MAX(created_at) as latest')
-            ->first();
-        $unprocessedCount = (int) ($unprocessedStats->count ?? 0);
-        $unprocessedLastDate = $unprocessedStats->latest ?? null;
-
-        $totalRequestsLastDate = FormInput::max('created_at');
-        $requestsOverTime = FormInput::query()
-            ->where('created_at', '>=', $startDate)
-            ->get(['created_at'])
-            ->groupBy(fn (FormInput $formInput) => $formInput->created_at->toDateString())
-            ->map(fn ($requests, $date) => ['date' => $date, 'count' => $requests->count()]);
-
-        $requestsOverTime = collect(range(0, 29))
-            ->map(function (int $daysAgo) use ($requestsOverTime) {
-                $date = now()->subDays(29 - $daysAgo)->toDateString();
-
-                return $requestsOverTime->get($date, ['date' => $date, 'count' => 0]);
-            })
-            ->values();
-
-        $recentRequests = FormInput::with(['staffInput', 'membership'])
-            ->latest()
-            ->take(8)
-            ->get()
-            ->map(fn (FormInput $f) => [
-                'id' => $f->id,
-                'reference_number' => $f->reference_number,
-                'full_name' => $f->full_name,
-                'created_at' => $f->created_at?->toISOString(),
-                'status' => $f->staffInput?->status ?? 'unprocessed',
-            ]);
-
-        $recentActivity = StaffInput::with('formInput')
-            ->latest()
-            ->take(8)
-            ->get()
-            ->map(fn (StaffInput $staffInput) => [
-                'id' => $staffInput->id,
-                'event' => 'processed',
-                'description' => "Request {$staffInput->formInput?->reference_number} was processed as ".ucfirst($staffInput->status).'.',
-                'causerName' => null,
-                'createdAt' => $staffInput->created_at?->toISOString(),
-            ]);
-
-        return response()->json([
-            'data' => [
-                'totalRequests' => FormInput::count(),
-                'unprocessedRequests' => $unprocessedCount,
-                'pendingRequests' => (int) $statusCounts->get('pending', 0),
-                'processedRequests' => (int) $statusCounts->get('processed', 0),
-                'paidRequests' => (int) $statusCounts->get('paid', 0),
-                'cancelledRequests' => (int) $statusCounts->get('cancelled', 0),
-                'totalRequestsLastDate' => $totalRequestsLastDate,
-                'unprocessedLastDate' => $unprocessedLastDate,
-                'pendingLastDate' => $latestByStatus->get('pending'),
-                'processedLastDate' => $latestByStatus->get('processed'),
-                'paidLastDate' => $latestByStatus->get('paid'),
-                'cancelledLastDate' => $latestByStatus->get('cancelled'),
-                'statusBreakdown' => collect([
-                    ['name' => 'Unprocessed', 'count' => $unprocessedCount],
-                ])
-                    ->concat(
-                        collect(['pending', 'processed', 'paid', 'cancelled'])
-                            ->map(fn (string $status) => [
-                                'name' => ucfirst($status),
-                                'count' => (int) $statusCounts->get($status, 0),
-                            ])
-                    )
-                    ->values(),
-                'requestsOverTime' => $requestsOverTime,
-                'requestsByMembership' => FormInput::query()
-                    ->join('memberships', 'form_inputs.membership_id', '=', 'memberships.id')
-                    ->selectRaw('memberships.member_code as name, count(*) as count')
-                    ->groupBy('memberships.id', 'memberships.member_desc', 'memberships.member_code')
-                    ->orderBy('name')
-                    ->get(),
-                'recentRequests' => $recentRequests,
-                'recentActivity' => $recentActivity,
-            ],
-        ]);
     }
 
     // ── Staff Activity Log ────────────────────────────────────────────────────

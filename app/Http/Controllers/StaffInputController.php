@@ -48,7 +48,7 @@ class StaffInputController extends Controller
      * would deliver the same email twice; once the window lapses the job
      * is considered stuck and may be queued again.
      */
-    public const EMAIL_QUEUE_WINDOW_MINUTES = 15;
+    public const EMAIL_QUEUE_WINDOW_MINUTES = 2;
 
     /**
      * How long a queued job may sit untouched before it is considered
@@ -517,25 +517,14 @@ class StaffInputController extends Controller
             'new_payment_option' => 'nullable|string|max:255',
         ]);
 
-        $customOption = trim((string) ($validated['new_payment_option'] ?? ''));
-
-        if ($customOption !== '') {
-            $paymentOption = PaymentDetailOption::query()
-                ->whereRaw('LOWER(payment_desc) = ?', [mb_strtolower($customOption)])
-                ->first();
-
-            if (! $paymentOption) {
-                $paymentOption = PaymentDetailOption::create([
-                    'payment_desc' => $customOption,
-                ]);
-            }
-
-            $validated['payment_detail_option_id'] = $paymentOption->id;
+        if (trim((string) ($validated['new_payment_option'] ?? '')) !== '') {
+            return back()->withInput()->withErrors([
+                'new_payment_option' => 'Custom payment options are not allowed. Select an approved payment option.',
+            ]);
         }
 
-        if (empty($validated['payment_detail_option_id'])) {
-            return back()->withInput()->with('error', 'Please select or add a payment option.');
-        }
+        // A blank selection is intentional: it represents N/A when the imported
+        // payment detail is not one of the approved options.
 
         unset($validated['new_payment_option']);
 
@@ -737,7 +726,10 @@ class StaffInputController extends Controller
                 ->select(['id', 'uacs_object_code', 'account_title'])
                 ->orderBy('id', 'asc')
                 ->get(),
-            'paymentOptions' => PaymentDetailOption::orderBy('payment_desc', 'asc')->get(),
+            'paymentOptions' => PaymentDetailOption::query()
+                ->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)
+                ->orderBy('payment_desc', 'asc')
+                ->get(),
             'academicTerms' => AcademicTerm::query()
                 ->orderByDesc('school_year')
                 ->orderBy('semester', 'asc')
@@ -847,6 +839,8 @@ class StaffInputController extends Controller
      */
     public function bulkEmailOp(Request $request): JsonResponse
     {
+        set_time_limit(300);
+        ini_set('max_execution_time', '300');
         $validated = $request->validate([
             'form_input_ids' => ['required', 'array', 'min:1'],
             'form_input_ids.*' => ['integer', 'exists:form_inputs,id'],
@@ -856,6 +850,28 @@ class StaffInputController extends Controller
         ]);
 
         $requestedIds = array_values(array_unique(array_map('intval', $validated['form_input_ids'])));
+
+        // Reset stuck pending emails (older than queue window) so they can be re-queued
+        StaffInput::whereIn('form_input_id', $requestedIds)
+            ->where('email_status', 'pending')
+            ->where('email_queued_at', '<', now()->subMinutes(self::EMAIL_QUEUE_WINDOW_MINUTES))
+            ->update(['email_status' => null, 'email_queued_at' => null, 'email_error' => null]);
+
+        // Prevent duplicate processing: skip IDs already sent within the last minute
+        $recentlySent = StaffInput::whereIn('form_input_id', $requestedIds)
+            ->where('email_status', 'sent')
+            ->where('updated_at', '>=', now()->subMinute())
+            ->pluck('form_input_id')
+            ->all();
+        $requestedIds = array_values(array_diff($requestedIds, $recentlySent));
+
+        if (empty($requestedIds)) {
+            return response()->json([
+                'message' => 'All selected emails were already sent recently.',
+                'form_input_ids' => [],
+                'total' => 0,
+            ]);
+        }
 
         $eligibleIds = FormInput::query()
             ->whereKey($requestedIds)
@@ -875,7 +891,7 @@ class StaffInputController extends Controller
             ->pluck('form_input_id')
             ->all();
 
-        $queueIds = array_values(array_diff($eligibleIds, $alreadyQueued));
+        $queueIds = array_values(array_unique(array_diff($eligibleIds, $alreadyQueued)));
 
         // Mark every eligible recipient as pending for *this* send so the
         // progress UI reflects the current attempt instead of a stale

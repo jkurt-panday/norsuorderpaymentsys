@@ -25,7 +25,7 @@ class CashierRequestController extends Controller
         $dateTo = (string) $request->query('date_to', '');
 
         $query = StaffInput::query()
-            ->with(['formInput.membership', 'formInput.paymentDetailOption'])
+            ->with(['formInput.membership', 'formInput.paymentDetailOption', 'formInput.note'])
             ->whereIn('staff_inputs.status', $allowedStatuses)
             ->when(in_array($status, $allowedStatuses, true), fn (Builder $query) => $query->where('staff_inputs.status', $status))
             ->when($search !== '', function (Builder $query) use ($search): void {
@@ -79,7 +79,7 @@ class CashierRequestController extends Controller
 
     public function show(StaffInput $staffInput): JsonResponse
     {
-        $staffInput->load(['formInput.membership', 'formInput.paymentDetailOption']);
+        $staffInput->load(['formInput.membership', 'formInput.paymentDetailOption', 'formInput.note']);
         $staffInput->formInput?->makeHidden('email');
 
         return response()->json(['data' => $staffInput]);

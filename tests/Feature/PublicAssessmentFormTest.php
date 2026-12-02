@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AssessmentForm;
+use App\Models\Student;
 use App\Models\Course;
 use App\Models\Courses;
 use App\Services\ReferenceNumberService;
@@ -103,6 +104,66 @@ class PublicAssessmentFormTest extends TestCase
         $assessment = AssessmentForm::query()->latest('id')->firstOrFail();
         $this->assertSame('pending', $assessment->status);
         $this->assertFalse(array_key_exists('is_admin', $assessment->getAttributes()));
+    }
+
+    public function test_assessment_reuses_existing_student_when_name_differs_only_by_case(): void
+    {
+        $student = Student::query()->create([
+            'student_number' => null,
+            'first_name' => 'REXIL',
+            'middle_name' => 'A',
+            'last_name' => 'ABELLA',
+        ]);
+
+        $this->post('/public/assessmentform', $this->validPayload([
+            'first_name' => 'Rexil',
+            'middle_name' => 'A.',
+            'last_name' => 'Abella',
+        ]))->assertRedirect();
+
+        $this->assertSame(1, Student::query()->count());
+        $this->assertDatabaseHas('assessments', [
+            'student_id' => '202600001',
+            'first_name' => 'Rexil',
+            'last_name' => 'Abella',
+        ]);
+        $this->assertSame($student->id, Student::query()->firstOrFail()->id);
+        $this->assertDatabaseHas('students', [
+            'id' => $student->id,
+            'first_name' => 'REXIL',
+            'middle_name' => 'A',
+            'last_name' => 'ABELLA',
+            'student_number' => '202600001',
+            'email' => 'student@example.com',
+            'contact_num' => '09123456789',
+        ]);
+    }
+
+    public function test_assessment_backfills_existing_name_only_student_instead_of_creating_duplicate(): void
+    {
+        $student = Student::query()->create([
+            'student_number' => null,
+            'first_name' => 'REXIL',
+            'middle_name' => 'A',
+            'last_name' => 'ABELLA',
+        ]);
+
+        $this->post('/public/assessmentform', $this->validPayload([
+            'first_name' => 'Rexil',
+            'middle_name' => 'A.',
+            'last_name' => 'Abella',
+            'student_id' => '202600001',
+            'email' => 'pandaykurt427@gmail.com',
+            'contact_num' => '09151651655',
+        ]))->assertRedirect();
+
+        $this->assertSame(1, Student::query()->count());
+        $this->assertDatabaseHas('students', [
+            'id' => $student->id,
+            'student_number' => '202600001',
+            'email' => 'pandaykurt427@gmail.com',
+            'contact_num' => '09151651655',
+        ]);
     }
 
     public function test_valid_assessment_is_created_with_a_unique_reference_number(): void

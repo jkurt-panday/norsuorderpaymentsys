@@ -66,7 +66,7 @@ class ReceiptPDFService
 
         $assessment->load(['course']);
 
-        $ledgerStatement = $this->ledgerMatcher->forAssessment(
+        $ledgerStatement = $this->ledgerMatcher->forAssessmentPdf(
             $assessment,
             $validated['ledger_student'] ?? null,
         );
@@ -79,9 +79,17 @@ class ReceiptPDFService
             ->where('is_active', true)
             ->first();
 
+        $pdfLedgerStatement = [
+            'selectedStudent' => $ledgerStatement['selectedStudent'],
+            'records' => $ledgerStatement['records'],
+            'summary' => $ledgerStatement['summary'],
+            'schoolYear' => $ledgerStatement['schoolYear'],
+            'semester' => $ledgerStatement['semester'],
+        ];
+
         return Pdf::view('pdf.assessment-soa', [
             'assessment' => $assessment,
-            'ledgerStatement' => $ledgerStatement,
+            'ledgerStatement' => $pdfLedgerStatement,
             'preparedBy' => $request->user()->name ?? '—',
             'authOfficial' => $authOfficial,
         ])
