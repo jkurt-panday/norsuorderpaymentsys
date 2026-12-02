@@ -6,7 +6,6 @@ use App\Models\AssessmentForm;
 use App\Models\AuthorizedOfficial;
 use App\Models\FormInput;
 use Illuminate\Http\Request;
-use Spatie\Browsershot\Browsershot;
 use Spatie\LaravelPdf\Facades\Pdf;
 use Spatie\LaravelPdf\PdfBuilder;
 
@@ -35,9 +34,6 @@ class ReceiptPDFService
         return Pdf::view('pdf.success-receipt', [
             'formInput' => $formInput,
         ])
-            ->withBrowsershot(function (Browsershot $browsershot): void {
-                $this->configureBrowsershot($browsershot);
-            })
             ->format('a4');
     }
 
@@ -50,9 +46,6 @@ class ReceiptPDFService
         return Pdf::view('pdf.assessment-success-receipt', [
             'assessmentForm' => $assessmentForm,
         ])
-            ->withBrowsershot(function (Browsershot $browsershot): void {
-                $this->configureBrowsershot($browsershot);
-            })
             ->format('a4');
     }
 
@@ -115,21 +108,10 @@ class ReceiptPDFService
             'preparedBy' => $request->user()->name ?? '—',
             'authOfficial' => $authOfficial,
         ])
-            ->withBrowsershot(function (Browsershot $browsershot): void {
-                $this->configureBrowsershot($browsershot);
-            })
             ->format('a4');
     }
 
-    private function configureBrowsershot(Browsershot $browsershot): void
-    {
-        // Full Chrome's current headless mode avoids the Windows
-        // chrome-headless-shell IO.read failure while retaining CSS.
-        $browsershot
-            ->newHeadless()
-            ->timeout(self::BROWSER_TIMEOUT_SECONDS)
-            ->setOption('protocolTimeout', self::PROTOCOL_TIMEOUT_MILLISECONDS);
-    }
+
 
     private function extendPhpExecutionTime(): void
     {

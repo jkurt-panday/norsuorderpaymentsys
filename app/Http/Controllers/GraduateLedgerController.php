@@ -33,7 +33,6 @@ use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
-use Spatie\Browsershot\Browsershot;
 use Spatie\LaravelPdf\Facades\Pdf;
 use Spatie\LaravelPdf\PdfBuilder;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -1182,10 +1181,6 @@ class GraduateLedgerController extends Controller
             'summary' => $summary,
             'generatedAt' => now()->format('Y-m-d'),
         ])
-            ->driver('browsershot')
-            ->withBrowsershot(function (Browsershot $browsershot): void {
-                $this->configureBrowsershot($browsershot);
-            })
             ->format('a4');
         // ->setPaper('a4', 'portrait')
         // ->setOption('defaultFont', 'DejaVu Sans')
@@ -1379,10 +1374,6 @@ class GraduateLedgerController extends Controller
             'summary' => $summary,
             'generatedAt' => now()->format('Y-m-d'),
         ])
-            ->driver('browsershot')
-            ->withBrowsershot(function (Browsershot $browsershot): void {
-                $this->configureBrowsershot($browsershot);
-            })
             ->format('a4')
             ->generatePdfContent();
     }
@@ -1396,17 +1387,7 @@ class GraduateLedgerController extends Controller
      * @vite, so they must go through Chrome - dompdf cannot parse the built
      * stylesheet and renders them unstyled.
      */
-    private function configureBrowsershot(Browsershot $browsershot): void
-    {
-        // Full Chrome's new headless mode retains CSS (unlike the
-        // chrome-headless-shell build) while avoiding the Windows shell IO.read
-        // failure, and gets explicit timeouts so slow renders fail loudly instead
-        // of hanging until the PHP execution limit.
-        $browsershot
-            ->newHeadless()
-            ->timeout(300)
-            ->setOption('protocolTimeout', 300_000);
-    }
+
 
     /**
      * Transforms a GraduateLedger row to the frontend LedgerRecord shape.
