@@ -45,7 +45,7 @@ class LedgerController extends Controller
     {
         $model = $this->model($ledger);
         $table = $ledger === 'graduate' ? 'graduate_ledgers' : 'law_school_ledgers';
-        $query = $model::query()->with(['student', 'course', 'academicTerm', 'inputByUser:id,name']);
+        $query = $model::query()->with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name']);
 
         $caseSql = "SUM(CASE WHEN LOWER(TRIM(balance_rows.entry_type)) = 'ar' THEN ABS(balance_rows.amount) WHEN LOWER(TRIM(balance_rows.entry_type)) IN ('payment','adjustment') THEN -ABS(balance_rows.amount) ELSE 0 END)";
 
@@ -307,7 +307,7 @@ class LedgerController extends Controller
     public function show(Request $request, int|string $id): JsonResponse
     {
         $ledger = (string) $request->route('ledger');
-        $record = $this->model($ledger)::with(['student', 'course', 'academicTerm', 'inputByUser:id,name'])
+        $record = $this->model($ledger)::with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])
             ->findOrFail((int) $id);
 
         $termBalances = $this->calculateTermBalancesForRecords(collect([$record]), $ledger);
@@ -966,7 +966,7 @@ class LedgerController extends Controller
 
         $inputBy = method_exists($r, 'inputByDisplay')
             ? $r->inputByDisplay()
-            : ($r->inputByUser?->name ?? (string) ($r->input_by ?? ''));
+            : ($r->inputByUser?->code_name ?? (string) ($r->input_by ?? ''));
 
         $studentNumber = $r->student?->student_number ?? $r->student_number ?? null;
 
@@ -1164,4 +1164,22 @@ class LedgerController extends Controller
                 'academic_term_id' => $record->academic_term_id,
                 'entry_type' => 'adjustment',
                 'units' => null,
-             
+                'transaction_date' => now()->toDateString(),
+                'reference_number' => 'HONOR-'.$referencePrefix.'-'.$record->id,
+                'particulars' => $particulars,
+                'rate' => 0,
+                'amount' => $discountAmount,
+                'remarks' => 'Latin honor discount applied to AR #'.$record->id,
+                'status' => 'Applied',
+                'latin_honor' => $latinHonor,
+                'discount_amount' => 0,
+                'input_by' => auth()->id(),
+            ]);
+        });
+
+        return response()->json([
+            'message' => "{$honorName} ({$discountPercentage}%) scholarship of ₱".number_format($discountAmount, 2).' applied successfully.',
+            'record_id' => $record->id,
+        ]);
+    }
+}

@@ -204,7 +204,7 @@ class LawSchoolLedgerController extends Controller
     public function studentBalance(LawStudent $student): JsonResponse
     {
         $records = LawSchoolLedger::query()
-            ->with(['lawStudent', 'lawCourse', 'lawAcademicTerm', 'inputByUser:id,name'])
+            ->with(['lawStudent', 'lawCourse', 'lawAcademicTerm', 'inputByUser:id,name,code_name'])
             ->where('student_id', $student->id)
             ->orderBy('transaction_date')
             ->orderBy('id')

@@ -9,6 +9,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
@@ -57,7 +58,7 @@ class AdminUserController extends Controller
         $sort = (string) $request->query('sort', '');
         $direction = (string) $request->query('direction', '');
 
-        $allowedSorts = ['name', 'email', 'email_verified_at', 'created_at', 'deleted_at'];
+        $allowedSorts = ['name', 'code_name', 'email', 'email_verified_at', 'created_at', 'deleted_at'];
 
         $query = User::query()->withTrashed();
 
@@ -65,6 +66,7 @@ class AdminUserController extends Controller
             $like = '%'.strtolower($search).'%';
             $query->where(function ($q) use ($like) {
                 $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(code_name) LIKE ?', [$like])
                     ->orWhereRaw('LOWER(email) LIKE ?', [$like]);
             });
         }
@@ -82,6 +84,7 @@ class AdminUserController extends Controller
         $users = $query->paginate(10)->withQueryString()->through(fn (User $user) => [
             'id' => $user->id,
             'name' => $user->name,
+            'code_name' => $user->code_name,
             'email' => $user->email,
             'role' => $user->role,
             'email_verified_at' => $user->email_verified_at?->toISOString(),
@@ -110,6 +113,7 @@ class AdminUserController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'code_name' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', Password::defaults()],
             'role' => ['required', Rule::enum(UserRole::class)],
@@ -117,6 +121,7 @@ class AdminUserController extends Controller
 
         $user = new User([
             'name' => $validated['name'],
+            'code_name' => Str::upper(trim($validated['code_name'])),
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
         ]);
@@ -135,6 +140,7 @@ class AdminUserController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'code_name' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'password' => ['nullable', 'string', Password::defaults()],
             'role' => ['required', Rule::enum(UserRole::class)],
@@ -147,6 +153,7 @@ class AdminUserController extends Controller
         }
 
         $user->name = $validated['name'];
+        $user->code_name = Str::upper(trim($validated['code_name']));
         $user->email = $validated['email'];
         $user->role = $validated['role'];
 

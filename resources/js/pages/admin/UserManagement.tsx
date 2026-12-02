@@ -60,6 +60,7 @@ type UserRole = 'admin' | 'staff' | 'cashier';
 interface User {
     id: number;
     name: string;
+    code_name: string | null;
     email: string;
     role: UserRole;
     email_verified_at: string | null;
@@ -156,11 +157,13 @@ export default function AdminUserManagement() {
 
     const { data, setData, post, put, processing, errors, reset } = useForm<{
         name: string;
+        code_name: string;
         email: string;
         password: string;
         role: UserRole;
     }>({
         name: '',
+        code_name: '',
         email: '',
         password: '',
         role: 'staff',
@@ -360,7 +363,7 @@ export default function AdminUserManagement() {
 
     const openCreateDialog = () => {
         setEditingUser(null);
-        reset('name', 'email', 'password', 'role');
+        reset('name', 'code_name', 'email', 'password', 'role');
         setData('role', 'staff');
         setDialogOpen(true);
     };
@@ -368,6 +371,7 @@ export default function AdminUserManagement() {
     const openEditDialog = (user: User) => {
         setEditingUser(user);
         setData('name', user.name);
+        setData('code_name', user.code_name ?? '');
         setData('email', user.email);
         setData('password', '');
         setData('role', user.role);
@@ -383,7 +387,7 @@ export default function AdminUserManagement() {
                     toast.success('User updated successfully!');
                     setDialogOpen(false);
                     setEditingUser(null);
-                    reset('name', 'email', 'password', 'role');
+                    reset('name', 'code_name', 'email', 'password', 'role');
                 },
             });
         } else {
@@ -391,7 +395,7 @@ export default function AdminUserManagement() {
                 onSuccess: () => {
                     toast.success('User added successfully!');
                     setDialogOpen(false);
-                    reset('name', 'email', 'password', 'role');
+                    reset('name', 'code_name', 'email', 'password', 'role');
                 },
             });
         }
@@ -434,6 +438,11 @@ export default function AdminUserManagement() {
 
     const COLUMNS: { label: string; width?: string; sortable?: string }[] = [
         { label: 'Name', sortable: 'name' },
+        {
+            label: 'Code Name',
+            sortable: 'code_name',
+            width: 'w-[120px]',
+        },
         { label: 'Email', sortable: 'email' },
         { label: 'Role', width: 'w-[130px]' },
         {
@@ -490,7 +499,7 @@ export default function AdminUserManagement() {
                                 <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
                                 <Input
                                     type="search"
-                                    placeholder="Search name, email, role..."
+                                    placeholder="Search name, code, email..."
                                     className="h-9 pl-8 text-xs"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
@@ -629,7 +638,7 @@ export default function AdminUserManagement() {
                                 {rows.length === 0 ? (
                                     <TableRow>
                                         <TableCell
-                                            colSpan={6}
+                                            colSpan={7}
                                             className="py-10 text-center text-sm text-muted-foreground"
                                         >
                                             No users found.
@@ -643,6 +652,9 @@ export default function AdminUserManagement() {
                                         >
                                             <TableCell className="font-medium text-foreground">
                                                 {user.name}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-sm text-muted-foreground">
+                                                {user.code_name || '—'}
                                             </TableCell>
                                             <TableCell className="text-sm text-foreground">
                                                 {user.email}
@@ -982,6 +994,34 @@ export default function AdminUserManagement() {
                                     {errors.name && (
                                         <p className="text-xs font-semibold text-destructive">
                                             {errors.name}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <div className="space-y-2">
+                                    <Label htmlFor="code_name">Code Name</Label>
+                                    <Input
+                                        id="code_name"
+                                        placeholder="e.g., MBC"
+                                        maxLength={3}
+                                        value={data.code_name}
+                                        onChange={(e) =>
+                                            setData(
+                                                'code_name',
+                                                e.target.value
+                                                    .toUpperCase()
+                                                    .replace(/[^A-Z]/g, '')
+                                                    .slice(0, 3),
+                                            )
+                                        }
+                                        required
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        3 letters — shown as Input By in the ledgers.
+                                    </p>
+                                    {errors.code_name && (
+                                        <p className="text-xs font-semibold text-destructive">
+                                            {errors.code_name}
                                         </p>
                                     )}
                                 </div>

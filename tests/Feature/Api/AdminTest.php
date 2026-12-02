@@ -33,14 +33,16 @@ class AdminTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $create = $this->actingAs($admin)->postJson('/api/v1/admin/users', [
-            'name' => 'New Staff', 'email' => 'new.staff@example.com', 'password' => 'Password123!', 'role' => 'staff',
+            'name' => 'New Staff', 'code_name' => 'nsw', 'email' => 'new.staff@example.com', 'password' => 'Password123!', 'role' => 'staff',
         ])->assertCreated();
         $id = $create->json('data.id');
+        $this->assertSame('NSW', $create->json('data.code_name'));
+        $this->assertDatabaseHas('users', ['id' => $id, 'code_name' => 'NSW']);
 
         $this->actingAs($admin)->putJson("/api/v1/admin/users/{$id}", [
-            'name' => 'Updated Staff', 'email' => 'updated.staff@example.com', 'password' => 'NewPassword123!', 'role' => 'cashier',
-        ])->assertOk();
-        $this->assertDatabaseHas('users', ['id' => $id, 'role' => 'cashier']);
+            'name' => 'Updated Staff', 'code_name' => 'upd', 'email' => 'updated.staff@example.com', 'password' => 'NewPassword123!', 'role' => 'cashier',
+        ])->assertOk()->assertJsonPath('data.code_name', 'UPD');
+        $this->assertDatabaseHas('users', ['id' => $id, 'code_name' => 'UPD', 'role' => 'cashier']);
 
         $this->actingAs($admin)->putJson("/api/v1/admin/users/{$id}/toggle")->assertOk()->assertJsonPath('data.deleted_at', fn ($value) => $value !== null);
         $this->actingAs($admin)->deleteJson("/api/v1/admin/users/{$id}")->assertNoContent();
@@ -53,5 +55,20 @@ class AdminTest extends TestCase
 
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->putJson('/api/v1/admin/users/'.$staff->id.'/toggle')->assertOk();
+    }
+
+    public function test_api_rejects_invalid_code_names(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        foreach ([null, 'AB', 'ABCD', 'A1B'] as $invalid) {
+            $this->actingAs($admin)->postJson('/api/v1/admin/users', [
+                'name' => 'Coded User',
+                'code_name' => $invalid,
+                'email' => 'coded@example.com',
+                'password' => 'Password123!',
+                'role' => 'staff',
+            ])->assertUnprocessable()->assertJsonValidationErrors(['code_name']);
+        }
     }
 }

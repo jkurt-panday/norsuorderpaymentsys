@@ -19,6 +19,7 @@ use Laravel\Sanctum\HasApiTokens;
 /**
  * @property int $id
  * @property string $name
+ * @property string|null $code_name
  * @property string $email
  * @property string $role
  * @property Carbon|null $email_verified_at
@@ -32,6 +33,7 @@ use Laravel\Sanctum\HasApiTokens;
  */
 #[Fillable([
     'name',
+    'code_name',
     'email',
     'password',
 ])]
