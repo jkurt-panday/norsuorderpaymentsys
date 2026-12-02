@@ -33,6 +33,10 @@ class AssessmentForm extends Model
         'accounting_in_charge',
     ];
 
+    protected $hidden = [
+        'accounting_in_charge',
+    ];
+
     /**
      * Get the course associated with the assessment form.
      *

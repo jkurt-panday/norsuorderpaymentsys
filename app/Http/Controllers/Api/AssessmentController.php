@@ -80,6 +80,15 @@ class AssessmentController extends Controller
         $assessment->update($data);
         $newStatus = $assessment->status;
 
+        if ($oldStatus !== $newStatus) {
+            $user = $request->user();
+            if ($user) {
+                $assessment->update([
+                    'accounting_in_charge' => $user->name ?? $user->id,
+                ]);
+            }
+        }
+
         if ($oldStatus !== $newStatus && $newStatus === 'mailed' && ! empty($assessment->email)) {
             try {
                 $service = app(ReceiptPDFService::class);
@@ -110,7 +119,11 @@ class AssessmentController extends Controller
         $data = $request->validate(['subject' => 'nullable|string|max:255', 'recipient_name' => 'nullable|string|max:255', 'note' => 'nullable|string|max:2000', 'ledger_student' => 'nullable|string|max:255']);
         $pdf = $service->soaPrint($request, $assessment)->generatePdfContent();
         Mail::to($assessment->email)->send(new AssessmentSoaMail($assessment, $pdf, $data['subject'] ?? null, $data['recipient_name'] ?? null, $data['note'] ?? null));
-        $assessment->update(['status' => 'mailed']);
+        $user = $request->user();
+        $assessment->update([
+            'status' => 'mailed',
+            'accounting_in_charge' => $user ? ($user->name ?? $user->id) : $assessment->accounting_in_charge,
+        ]);
 
         return response()->json(['message' => 'Assessment Statement of Account emailed successfully.']);
     }

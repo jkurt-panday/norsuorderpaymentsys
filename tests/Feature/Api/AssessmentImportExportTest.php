@@ -149,7 +149,7 @@ class AssessmentImportExportTest extends TestCase
 
     public function test_status_change_to_mailed_updates_status(): void
     {
-        $staff = User::factory()->create(['role' => 'staff']);
+        $staff = User::factory()->create(['role' => 'staff', 'name' => 'Staff Accountant']);
         $course = Courses::factory()->create();
         $assessment = AssessmentForm::factory()->create([
             'course_id' => $course->id,
@@ -159,12 +159,16 @@ class AssessmentImportExportTest extends TestCase
 
         $response = $this->actingAs($staff)->patchJson("/api/v1/assessments/{$assessment->id}", [
             'status' => 'mailed',
-            'accounting_in_charge' => 'Bob',
         ]);
 
         $response->assertStatus(200)
-            ->assertJsonPath('data.status', 'mailed')
-            ->assertJsonPath('data.accounting_in_charge', 'Bob');
+            ->assertJsonPath('data.status', 'mailed');
+
+        $this->assertDatabaseHas('assessment_forms', [
+            'id' => $assessment->id,
+            'status' => 'mailed',
+            'accounting_in_charge' => 'Staff Accountant',
+        ]);
 
         $this->assertDatabaseHas('activity_log', [
             'subject_type' => AssessmentForm::class,
