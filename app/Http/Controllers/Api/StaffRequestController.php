@@ -10,12 +10,13 @@ use App\Http\Requests\LinkOpStudentRequest;
 use App\Http\Requests\SearchOpStudentsRequest;
 use App\Http\Requests\StaffProcessingRequest;
 use App\Http\Requests\UpdateOpOrNumberRequest;
+use App\Jobs\GenerateStaffRequestsExport;
 use App\Jobs\SendOrderOfPaymentEmail;
-use App\Mail\OrderOfPaymentMail;
 use App\Models\AcademicTerm;
 use App\Models\ActivityLog;
 use App\Models\BankAccountInfo;
 use App\Models\Course;
+use App\Models\ExportBatch;
 use App\Models\FormInput;
 use App\Models\Membership;
 use App\Models\PaymentDetailOption;
@@ -30,7 +31,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class StaffRequestController extends Controller
 {
@@ -103,6 +106,56 @@ class StaffRequestController extends Controller
                 'prev' => $formInputs->previousPageUrl(),
             ],
         ]);
+    }
+
+    public function export(Request $request): JsonResponse
+    {
+        $filters = $request->only(['status', 'date_from', 'date_to', 'search', 'sort', 'direction']);
+        $batch = ExportBatch::create([
+            'public_id' => (string) \Illuminate\Support\Str::uuid(),
+            'actor_id' => $request->user()->id,
+            'type' => 'staff_requests',
+            'status' => 'queued',
+            'filters' => $filters,
+        ]);
+
+        GenerateStaffRequestsExport::dispatch($batch->id);
+
+        return response()->json(['message' => 'Staff request export queued.', 'data' => $this->exportPayload($batch)], 202);
+    }
+
+    public function exportStatus(Request $request, ExportBatch $export): JsonResponse
+    {
+        $this->authorizeExport($request, $export);
+
+        return response()->json(['data' => $this->exportPayload($export)], $export->status === 'completed' ? 200 : 202);
+    }
+
+    public function exportDownload(Request $request, ExportBatch $export): StreamedResponse
+    {
+        $this->authorizeExport($request, $export);
+        abort_unless($export->status === 'completed' && $export->file_path && (! $export->expires_at || $export->expires_at->isFuture()), 404);
+
+        return Storage::disk('local')->download($export->file_path, $export->file_name ?? 'staff-requests.xlsx');
+    }
+
+    private function authorizeExport(Request $request, ExportBatch $export): void
+    {
+        abort_unless($request->user()->role === 'admin' || $export->actor_id === $request->user()->id, 403);
+    }
+
+    /** @return array<string, mixed> */
+    private function exportPayload(ExportBatch $export): array
+    {
+        return [
+            'id' => $export->public_id,
+            'type' => $export->type,
+            'status' => $export->status,
+            'error' => $export->error_message,
+            'file_name' => $export->file_name,
+            'started_at' => $export->started_at,
+            'completed_at' => $export->completed_at,
+        ];
     }
 
     // ── Staff Dashboard ─────────────────────────────────────────────────────────
@@ -344,7 +397,7 @@ class StaffRequestController extends Controller
     ): JsonResponse {
         $validated = $request->validated();
 
-        if (!$formInput->staffInput) {
+        if (! $formInput->staffInput) {
             return response()->json(['message' => 'No processing record found for this request.'], 404);
         }
 
@@ -408,8 +461,8 @@ class StaffRequestController extends Controller
         // payment detail is not one of the approved options.
 
         // Handle submission_date to update created_at
-        if (!empty($validated['submission_date'])) {
-            $validated['created_at'] = $validated['submission_date'] . ' 00:00:00';
+        if (! empty($validated['submission_date'])) {
+            $validated['created_at'] = $validated['submission_date'].' 00:00:00';
         }
         unset($validated['submission_date'], $validated['new_payment_option']);
 
@@ -451,6 +504,7 @@ class StaffRequestController extends Controller
             } else {
                 $record = $locked->note()->create(['note' => isset($validated['note']) && trim($validated['note']) !== '' ? $validated['note'] : null, 'source_text' => null]);
             }
+
             return $record->fresh();
         });
 
@@ -772,10 +826,10 @@ class StaffRequestController extends Controller
         $copyLabels = StaffInputController::OP_COPY_LABELS;
 
         if ($format === 'landscape') {
-            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.op-landscape', compact('formInput', 'copyLabels'))
+            $pdf = Pdf::loadView('pdf.op-landscape', compact('formInput', 'copyLabels'))
                 ->setPaper('legal', 'landscape');
         } else {
-            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.op-a6', compact('formInput', 'copyLabels'))
+            $pdf = Pdf::loadView('pdf.op-a6', compact('formInput', 'copyLabels'))
                 ->setPaper('a5', 'portrait');
         }
 
