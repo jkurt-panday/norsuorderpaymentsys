@@ -121,7 +121,7 @@ class Student extends Model
         return $attributes;
     }
 
-    private static function normalizeNamePart(string $value): string
+    public static function normalizeNamePart(string $value): string
     {
         return Str::upper(Str::squish($value));
     }
