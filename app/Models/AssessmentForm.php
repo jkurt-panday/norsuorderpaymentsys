@@ -30,6 +30,7 @@ class AssessmentForm extends Model
         'sy_last_attended',
         'semester',
         'status',
+        'accounting_in_charge',
     ];
 
     /**

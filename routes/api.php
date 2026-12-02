@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AssessmentController;
+use App\Http\Controllers\Api\AssessmentExportController;
+use App\Http\Controllers\Api\AssessmentImportController;
 use App\Http\Controllers\Api\LedgerController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\AuthController;
@@ -203,6 +205,13 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::prefix('assessments')->name('assessments.')->middleware('staff')->group(function () {
             Route::get('/', [AssessmentController::class, 'index'])->name('index');
             Route::get('/dashboard', [AssessmentController::class, 'dashboard'])->name('dashboard');
+            Route::post('/export', [AssessmentExportController::class, 'store'])->middleware('throttle:export')->name('export');
+            Route::get('/exports/{export}', [AssessmentExportController::class, 'show'])->name('exports.status');
+            Route::get('/exports/{export}/download', [AssessmentExportController::class, 'download'])->name('exports.download');
+            Route::post('/import', [AssessmentImportController::class, 'store'])->middleware('throttle:import')->name('import');
+            Route::get('/imports/{batch}', [AssessmentImportController::class, 'show'])->name('imports.status');
+            Route::get('/imports/{export}', [AssessmentImportController::class, 'show'])->name('imports.export.status');
+            Route::post('/imports/{batch}/cancel', [AssessmentImportController::class, 'cancel'])->name('imports.cancel');
             Route::get('/{assessment}/print-soa', [AssessmentController::class, 'print'])->name('print_soa');
             Route::post('/{assessment}/email-soa', [AssessmentController::class, 'emailSoa'])->middleware('throttle:email')->name('email_soa');
             Route::get('/{assessment}', [AssessmentController::class, 'show'])->name('show');

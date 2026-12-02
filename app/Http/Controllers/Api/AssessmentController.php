@@ -19,7 +19,22 @@ class AssessmentController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = AssessmentForm::query()->with('course')->filtered($request)->orderBy(in_array($request->query('sort'), ['reference_number', 'last_name', 'created_at'], true) ? $request->query('sort') : 'created_at', $request->query('direction') === 'asc' ? 'asc' : 'desc');
+        $sort = $request->query('sort');
+        $direction = $request->query('direction') === 'asc' ? 'asc' : 'desc';
+
+        $query = AssessmentForm::query()->with('course')->filtered($request);
+
+        if ($sort === 'reference_number') {
+            $query->orderByRaw('CAST(SUBSTR(reference_number, 12) AS INTEGER) ' . ($direction === 'asc' ? 'asc' : 'desc'))
+                  ->orderBy('id', $direction);
+        } elseif (in_array($sort, ['last_name', 'created_at'], true)) {
+            $query->orderBy($sort, $direction)
+                  ->orderBy('id', $direction);
+        } else {
+            $query->orderBy('created_at', 'desc')
+                  ->orderBy('id', 'desc');
+        }
+
         $p = $query->paginate(min(max($request->integer('per_page', 10), 1), 100))->withQueryString();
 
         return response()->json(['data' => $p->items(), 'meta' => ['current_page' => $p->currentPage(), 'per_page' => $p->perPage(), 'total' => $p->total(), 'last_page' => $p->lastPage()], 'links' => ['next' => $p->nextPageUrl(), 'prev' => $p->previousPageUrl()]]);
@@ -44,10 +59,26 @@ class AssessmentController extends Controller
 
     public function update(Request $request, AssessmentForm $assessment): JsonResponse
     {
-        $data = $request->validate(['status' => ['required', 'string', Rule::in(['pending', 'mailed', 'rejected', 'completed'])]]);
-        $assessment->update($data);
+        $data = $request->validate([
+            'status' => ['sometimes', 'string', Rule::in(['pending', 'mailed', 'rejected', 'completed'])],
+            'accounting_in_charge' => ['sometimes', 'nullable', 'string', 'max:255'],
+        ]);
 
-        return response()->json(['message' => 'Assessment status updated.', 'data' => $assessment->refresh()]);
+        $oldStatus = $assessment->status;
+        $assessment->update($data);
+        $newStatus = $assessment->status;
+
+        if ($oldStatus !== $newStatus && $newStatus === 'mailed' && ! empty($assessment->email)) {
+            try {
+                $service = app(ReceiptPDFService::class);
+                $pdf = $service->soaPrint($request, $assessment)->generatePdfContent();
+                Mail::to($assessment->email)->send(new AssessmentSoaMail($assessment, $pdf));
+            } catch (\Throwable $e) {
+                \Log::warning('Failed sending automatic email on status transition to mailed', ['error' => $e->getMessage()]);
+            }
+        }
+
+        return response()->json(['message' => 'Assessment updated successfully.', 'data' => $assessment->refresh()]);
     }
 
     public function destroy(AssessmentForm $assessment): Response

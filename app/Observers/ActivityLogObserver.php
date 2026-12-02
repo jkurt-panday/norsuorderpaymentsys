@@ -271,12 +271,17 @@ class ActivityLogObserver
                 'deleted' => ['action' => 'deleted', 'verb' => 'deleted'],
             ];
 
+            $extra = '';
+            if ($event === 'updated' && $model->wasChanged('status')) {
+                $extra = ' (status changed to '.($model->status ?? 'unknown').')';
+            }
+
             return [
                 'type' => 'Assessment',
                 'label' => $name,
                 'action' => $map[$event]['action'],
                 'verb' => $map[$event]['verb'],
-                'extra' => '',
+                'extra' => $extra,
             ];
         }
 
