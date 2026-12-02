@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Mail\AssessmentSoaMail;
 use App\Models\AssessmentForm;
+use App\Models\GraduateLedger;
+use App\Models\LawSchoolLedger;
+use App\Models\Student;
 use App\Services\AssessmentStatsService;
 use App\Services\LedgerMatchingService;
 use App\Services\ReceiptPDFService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Spatie\LaravelPdf\PdfBuilder;
@@ -76,17 +80,113 @@ class AssessmentController extends Controller
             'accounting_in_charge' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
 
-        $oldStatus = $assessment->status;
-        $assessment->update($data);
-        $newStatus = $assessment->status;
+        DB::beginTransaction();
+        try {
+            $oldStatus = $assessment->status;
+            $oldStudentNumber = $assessment->getOriginal('student_id') ?? $assessment->student_id;
 
-        if ($oldStatus !== $newStatus) {
-            $user = $request->user();
-            if ($user) {
-                $assessment->update([
-                    'accounting_in_charge' => $user->name ?? $user->id,
-                ]);
+            $assessment->update($data);
+            $newStatus = $assessment->status;
+
+            if ($oldStatus !== $newStatus) {
+                $user = $request->user();
+                if ($user) {
+                    $assessment->update([
+                        'accounting_in_charge' => $user->name ?? $user->id,
+                    ]);
+                }
             }
+
+            if (array_intersect(array_keys($data), ['student_id', 'first_name', 'middle_name', 'last_name', 'email', 'contact_num', 'enrolled_under'])) {
+                if (blank($assessment->student_id)) {
+                    $matchingStudentIds = Student::query()
+                        ->where('student_number', $oldStudentNumber)
+                        ->orWhere(function ($q) use ($assessment) {
+                            $q->where('first_name', Student::normalizeNamePart((string) $assessment->first_name))
+                              ->where('last_name', Student::normalizeNamePart((string) $assessment->last_name));
+                        })
+                        ->pluck('id');
+
+                    if ($assessment->enrolled_under === 'School of Law') {
+                        LawSchoolLedger::query()
+                            ->whereIn('student_id', $matchingStudentIds)
+                            ->update(['student_id' => null]);
+                    } else {
+                        GraduateLedger::query()
+                            ->whereIn('student_id', $matchingStudentIds)
+                            ->update(['student_id' => null]);
+                    }
+                } else {
+                    $existingStudentWithNewNumber = Student::query()->where('student_number', $assessment->student_id)->first();
+
+                    if ($existingStudentWithNewNumber) {
+                        $student = $existingStudentWithNewNumber;
+                        $student->email = $student->email ?: $assessment->email;
+                        $student->first_name = $student->first_name ?: Student::normalizeNamePart((string) $assessment->first_name);
+                        $student->last_name = $student->last_name ?: Student::normalizeNamePart((string) $assessment->last_name);
+                        $student->save();
+                    } else {
+                        $student = null;
+                        if (filled($oldStudentNumber)) {
+                            $student = Student::query()->where('student_number', $oldStudentNumber)->first();
+                        }
+                        if (!$student) {
+                            $student = Student::query()
+                                ->where('first_name', Student::normalizeNamePart((string) $assessment->first_name))
+                                ->where('last_name', Student::normalizeNamePart((string) $assessment->last_name))
+                                ->first();
+                        }
+
+                        if ($student) {
+                            $student->student_number = $assessment->student_id;
+                            $student->email = $assessment->email ?: $student->email;
+                            $student->first_name = $assessment->first_name ?: $student->first_name;
+                            $student->last_name = $assessment->last_name ?: $student->last_name;
+                            $student->middle_name = $assessment->middle_name ?: $student->middle_name;
+                            $student->contact_num = $assessment->contact_num ?: $student->contact_num;
+                            $student->save();
+                        } else {
+                            $student = Student::canonicalFirstOrCreate([
+                                'student_number' => $assessment->student_id,
+                                'email' => $assessment->email,
+                                'first_name' => $assessment->first_name,
+                                'middle_name' => $assessment->middle_name,
+                                'last_name' => $assessment->last_name,
+                                'contact_num' => $assessment->contact_num,
+                            ]);
+                        }
+                    }
+
+                    if ($student) {
+                        $matchingStudentIds = Student::query()
+                            ->where('student_number', $assessment->student_id)
+                            ->when(filled($oldStudentNumber), fn ($q) => $q->orWhere('student_number', $oldStudentNumber))
+                            ->orWhere(fn ($q) => $q->where('first_name', Student::normalizeNamePart((string) $assessment->first_name))->where('last_name', Student::normalizeNamePart((string) $assessment->last_name)))
+                            ->pluck('id');
+
+                        if ($assessment->enrolled_under === 'School of Law') {
+                            LawSchoolLedger::query()
+                                ->where(function ($query) use ($student, $matchingStudentIds) {
+                                    $query->where('student_id', null)
+                                          ->orWhereIn('student_id', $matchingStudentIds);
+                                })
+                                ->update(['student_id' => $student->id]);
+                        } else {
+                            GraduateLedger::query()
+                                ->where(function ($query) use ($student, $matchingStudentIds) {
+                                    $query->where('student_id', null)
+                                          ->orWhereIn('student_id', $matchingStudentIds);
+                                })
+                                ->update(['student_id' => $student->id]);
+                        }
+                    }
+                }
+            }
+
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            throw $e;
         }
 
         if ($oldStatus !== $newStatus && $newStatus === 'mailed' && ! empty($assessment->email)) {
@@ -99,7 +199,11 @@ class AssessmentController extends Controller
             }
         }
 
-        return response()->json(['message' => 'Assessment updated successfully.', 'data' => $assessment->refresh()]);
+        $assessment->load('course');
+        $responseData = $assessment->toArray();
+        $responseData['ledgerStatement'] = app(LedgerMatchingService::class)->forAssessment($assessment);
+
+        return response()->json(['message' => 'Assessment updated successfully.', 'data' => $responseData]);
     }
 
     public function destroy(AssessmentForm $assessment): Response

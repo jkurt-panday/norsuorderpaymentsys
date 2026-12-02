@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Api\AssessmentController;
 use App\Models\AcademicTerm;
 use App\Models\AssessmentForm;
 use App\Models\Course;
@@ -12,6 +13,7 @@ use App\Models\Student;
 use App\Models\User;
 use App\Services\LedgerMatchingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Spatie\LaravelPdf\Facades\Pdf;
 use Spatie\LaravelPdf\PdfBuilder;
 use Tests\TestCase;
@@ -317,6 +319,110 @@ class AssessmentStatementPrinterTest extends TestCase
         Pdf::assertRespondedWithPdf(function (PdfBuilder $pdf): bool {
             return $pdf->viewData['ledgerStatement']['selectedStudent'] !== null;
         });
+    }
+
+    public function test_updating_assessment_student_id_syncs_student_and_ledgers(): void
+    {
+        $assessment = $this->assessment([
+            'enrolled_under' => 'Graduate',
+            'student_id' => 'OLD-ID',
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+        ]);
+        $student = Student::create([
+            'student_number' => 'NEW-ID',
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+        ]);
+        $course = $this->course('MBA');
+        $term = $this->academicTerm('2025-2026', 'First Semester');
+        $record = $this->graduateRecord($student, $course, $term, 'ar', 1000, 'AR-100');
+
+        $controller = app(AssessmentController::class);
+        $request = Request::create('/api/v1/assessments/'.$assessment->id, 'PUT', [
+            'student_id' => 'NEW-ID',
+        ]);
+
+        $response = $controller->update($request, $assessment);
+        $this->assertEquals(200, $response->getStatusCode());
+
+        $this->assertDatabaseHas('students', [
+            'student_number' => 'NEW-ID',
+            'first_name' => 'JOHN',
+            'last_name' => 'DOE',
+        ]);
+
+        $this->assertDatabaseHas('graduate_ledgers', [
+            'id' => $record->id,
+            'student_id' => $student->id,
+        ]);
+    }
+
+    public function test_erasing_assessment_student_id_unlinks_ledgers(): void
+    {
+        $assessment = $this->assessment([
+            'enrolled_under' => 'Graduate',
+            'student_id' => '2026-00123',
+            'first_name' => 'Maria',
+            'last_name' => 'Reyes',
+        ]);
+        $student = Student::create([
+            'student_number' => '2026-00123',
+            'first_name' => 'Maria',
+            'last_name' => 'Reyes',
+        ]);
+        $course = $this->course('MBA');
+        $term = $this->academicTerm('2025-2026', 'First Semester');
+        $record = $this->graduateRecord($student, $course, $term, 'ar', 1000, 'AR-100');
+
+        $this->assertNotNull($record->student_id);
+
+        $controller = app(AssessmentController::class);
+        $request = Request::create('/api/v1/assessments/'.$assessment->id, 'PUT', [
+            'student_id' => null,
+        ]);
+
+        $response = $controller->update($request, $assessment);
+        $this->assertEquals(200, $response->getStatusCode());
+
+        $this->assertNull($assessment->fresh()->student_id);
+        $this->assertNull($record->fresh()->student_id);
+    }
+
+    public function test_updating_assessment_student_id_migrates_ledgers_to_new_student(): void
+    {
+        $oldStudent = Student::create([
+            'student_number' => '209999999',
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+        ]);
+        $newStudent = Student::create([
+            'student_number' => '209999888',
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+        ]);
+        $assessment = $this->assessment([
+            'enrolled_under' => 'Graduate',
+            'student_id' => '209999999',
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+        ]);
+        $course = $this->course('MBA');
+        $term = $this->academicTerm('2025-2026', 'First Semester');
+        $record = $this->graduateRecord($oldStudent, $course, $term, 'ar', 1000, 'AR-MIGRATE');
+
+        $this->assertEquals($oldStudent->id, $record->fresh()->student_id);
+
+        $controller = app(AssessmentController::class);
+        $request = Request::create('/api/v1/assessments/'.$assessment->id, 'PUT', [
+            'student_id' => '209999888',
+        ]);
+
+        $response = $controller->update($request, $assessment);
+        $this->assertEquals(200, $response->getStatusCode());
+
+        $this->assertEquals('209999888', $assessment->fresh()->student_id);
+        $this->assertEquals($newStudent->id, $record->fresh()->student_id);
     }
 
     private function assessment(array $attributes): AssessmentForm
