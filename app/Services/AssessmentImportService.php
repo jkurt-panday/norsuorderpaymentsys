@@ -225,25 +225,31 @@ final class AssessmentImportService
         if (strlen($cleanContact) > 11) {
             $cleanContact = substr($cleanContact, -11);
         }
-        if ($cleanContact === '') {
-            $cleanContact = '09000000000';
+        if ($cleanContact === '' || $cleanContact === '09000000000' || $cleanContact === '000000000' || $cleanContact === '0000000000') {
+            $cleanContact = '—';
+        }
+
+        $syRaw = $this->value($row, ['sylastattended', 'schoolyearlastattended']);
+        $syClean = $syRaw ? trim(preg_replace('/^sy\s+/i', '', $syRaw)) : '—';
+        if ($syClean === '') {
+            $syClean = '—';
         }
 
         $data = [
             'reference_number' => $serial,
             'email' => $this->value($row, ['emailaddress', 'email']) ?: '—',
             'contact_num' => $cleanContact,
-            'first_name' => $this->value($row, ['firstname', 'first']) ?: 'Imported',
-            'middle_name' => $this->value($row, ['middlename', 'middle']),
-            'last_name' => $this->value($row, ['familyname', 'lastname', 'last']) ?: 'Record',
-            'student_id' => $this->value($row, ['studentid', 'studentnumber', 'studentnum']),
+            'first_name' => $this->value($row, ['firstname', 'first']) ?: '—',
+            'middle_name' => $this->value($row, ['middlename', 'middle']) ?: '—',
+            'last_name' => $this->value($row, ['familyname', 'lastname', 'last']) ?: '—',
+            'student_id' => $this->value($row, ['studentid', 'studentnumber', 'studentnum']) ?: '—',
             'course_id' => $courseId,
-            'address' => $this->value($row, ['address']) ?: 'N/A',
-            'enrolled_under' => $this->value($row, ['enrolledunder', 'schoolyear']) ?: 'Undergraduate',
-            'sy_last_attended' => $this->value($row, ['sylastattended', 'schoolyearlastattended']) ?: '2025-2026',
-            'semester' => $this->value($row, ['semester', 'term']) ?: 'First Semester',
+            'address' => $this->value($row, ['address']) ?: '—',
+            'enrolled_under' => $this->value($row, ['enrolledunder', 'schoolyear']) ?: '—',
+            'sy_last_attended' => $syClean,
+            'semester' => $this->value($row, ['semester', 'term']) ?: '—',
             'status' => $status,
-            'accounting_in_charge' => $accountingInCharge,
+            'accounting_in_charge' => $accountingInCharge ?: '—',
         ];
 
         if ($createdAt) {

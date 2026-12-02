@@ -36,6 +36,19 @@ class AssessmentImportExportTest extends TestCase
             ->assertJsonStructure(['message', 'data' => ['id', 'status', 'type']]);
     }
 
+    public function test_staff_can_export_all_assessments_without_filters_queued(): void
+    {
+        Queue::fake();
+        $staff = User::factory()->create(['role' => 'staff']);
+        $course = Courses::factory()->create(['course_code' => 'BSIT']);
+        AssessmentForm::factory()->create(['course_id' => $course->id, 'reference_number' => 'AS-2026-0001']);
+
+        $response = $this->actingAs($staff)->postJson('/api/v1/assessments/export', []);
+
+        $response->assertStatus(202)
+            ->assertJsonStructure(['message', 'data' => ['id', 'status', 'type']]);
+    }
+
     public function test_staff_can_import_assessments_queued(): void
     {
         Queue::fake();
@@ -180,7 +193,7 @@ class AssessmentImportExportTest extends TestCase
         $this->assertSame(104, (int) $seq->assessment_number);
     }
 
-    public function test_import_empty_email_falls_back_to_emdash(): void
+    public function test_import_empty_columns_fallback_to_emdash(): void
     {
         Storage::fake('local');
         $staff = User::factory()->create(['role' => 'staff']);
@@ -189,7 +202,7 @@ class AssessmentImportExportTest extends TestCase
         $csvContent = "Serial No.,Email Address,First Name,Last Name\n" .
             "2026-11-AF-200,,,\n";
 
-        $file = UploadedFile::fake()->createWithContent('empty_email.csv', $csvContent);
+        $file = UploadedFile::fake()->createWithContent('empty_cols.csv', $csvContent);
 
         $service = app(\App\Services\AssessmentImportService::class);
         $result = $service->import($file);
@@ -198,8 +211,39 @@ class AssessmentImportExportTest extends TestCase
         $this->assertDatabaseHas('assessment_forms', [
             'reference_number' => '2026-11-AF-200',
             'email' => '—',
-            'first_name' => 'Imported',
-            'last_name' => 'Record',
+            'first_name' => '—',
+            'last_name' => '—',
+            'contact_num' => '—',
+            'address' => '—',
+            'enrolled_under' => '—',
+            'sy_last_attended' => '—',
+            'semester' => '—',
+        ]);
+    }
+
+    public function test_import_empty_or_placeholder_contact_number_falls_back_to_emdash(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create(['role' => 'staff']);
+        Courses::factory()->create(['course_code' => 'UNASSIGNED']);
+
+        $csvContent = "Serial No.,Contact No.\n" .
+            "2026-11-AF-500,09000000000\n" .
+            "2026-11-AF-501,\n";
+
+        $file = UploadedFile::fake()->createWithContent('contact_fallback.csv', $csvContent);
+
+        $service = app(\App\Services\AssessmentImportService::class);
+        $result = $service->import($file);
+
+        $this->assertSame(2, $result->imported);
+        $this->assertDatabaseHas('assessment_forms', [
+            'reference_number' => '2026-11-AF-500',
+            'contact_num' => '—',
+        ]);
+        $this->assertDatabaseHas('assessment_forms', [
+            'reference_number' => '2026-11-AF-501',
+            'contact_num' => '—',
         ]);
     }
 
@@ -215,5 +259,90 @@ class AssessmentImportExportTest extends TestCase
         $data = $response->json('data');
         $this->assertSame('2026-11-AF-103', $data[0]['reference_number']);
         $this->assertSame('2026-11-AF-104', $data[1]['reference_number']);
+    }
+
+    public function test_assessment_index_filters_undergraduate_flexibly(): void
+    {
+        $staff = User::factory()->create(['role' => 'staff']);
+        $course = Courses::factory()->create();
+        AssessmentForm::factory()->create([
+            'reference_number' => '2026-11-AF-300',
+            'enrolled_under' => 'Undergraduate (not covered under RA 10931 - Free Higher Education)',
+            'course_id' => $course->id,
+        ]);
+
+        $response = $this->actingAs($staff)->getJson('/api/v1/assessments?enrolled_under=Undergraduate');
+        $response->assertStatus(200);
+        $data = $response->json('data');
+        $this->assertCount(1, $data);
+        $this->assertSame('2026-11-AF-300', $data[0]['reference_number']);
+    }
+
+    public function test_import_trims_sy_prefix_from_school_year(): void
+    {
+        Storage::fake('local');
+        $staff = User::factory()->create(['role' => 'staff']);
+        Courses::factory()->create(['course_code' => 'UNASSIGNED']);
+
+        $csvContent = "Serial No.,School year last attended\n" .
+            "2026-11-AF-400,SY 2013-2014\n";
+
+        $file = UploadedFile::fake()->createWithContent('sy_trim.csv', $csvContent);
+
+        $service = app(\App\Services\AssessmentImportService::class);
+        $result = $service->import($file);
+
+        $this->assertSame(1, $result->imported);
+        $this->assertDatabaseHas('assessment_forms', [
+            'reference_number' => '2026-11-AF-400',
+            'sy_last_attended' => '2013-2014',
+        ]);
+    }
+
+    public function test_staff_can_fully_update_assessment_record(): void
+    {
+        $staff = User::factory()->create(['role' => 'staff']);
+        $course1 = Courses::factory()->create(['course_code' => 'BSIT']);
+        $course2 = Courses::factory()->create(['course_code' => 'BSBA']);
+        $assessment = AssessmentForm::factory()->create([
+            'course_id' => $course1->id,
+            'first_name' => 'John',
+            'last_name' => 'Doe',
+            'student_id' => '20261111',
+            'email' => 'john@example.com',
+            'contact_num' => '09123456789',
+            'address' => 'Dumaguete',
+            'enrolled_under' => 'Undergraduate',
+            'semester' => 'First Semester',
+            'sy_last_attended' => '2025-2026',
+            'status' => 'pending',
+        ]);
+
+        $response = $this->actingAs($staff)->patchJson("/api/v1/assessments/{$assessment->id}", [
+            'first_name' => 'Jonathan',
+            'last_name' => 'Doe-Smith',
+            'student_id' => '20262222',
+            'email' => 'jonathan@example.com',
+            'contact_num' => '09987654321',
+            'address' => 'Valencia',
+            'course_id' => $course2->id,
+            'enrolled_under' => 'Graduate',
+            'semester' => 'Second Semester',
+            'sy_last_attended' => '2024-2025',
+            'status' => 'completed',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('data.first_name', 'Jonathan')
+            ->assertJsonPath('data.last_name', 'Doe-Smith')
+            ->assertJsonPath('data.student_id', '20262222')
+            ->assertJsonPath('data.email', 'jonathan@example.com')
+            ->assertJsonPath('data.contact_num', '09987654321')
+            ->assertJsonPath('data.address', 'Valencia')
+            ->assertJsonPath('data.course_id', $course2->id)
+            ->assertJsonPath('data.enrolled_under', 'Graduate')
+            ->assertJsonPath('data.semester', 'Second Semester')
+            ->assertJsonPath('data.sy_last_attended', '2024-2025')
+            ->assertJsonPath('data.status', 'completed');
     }
 }

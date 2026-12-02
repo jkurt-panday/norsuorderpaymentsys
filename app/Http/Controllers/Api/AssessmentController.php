@@ -60,6 +60,18 @@ class AssessmentController extends Controller
     public function update(Request $request, AssessmentForm $assessment): JsonResponse
     {
         $data = $request->validate([
+            'first_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'middle_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'last_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'student_id' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'email' => ['sometimes', 'nullable', 'email', 'max:255'],
+            'contact_num' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'address' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'course_id' => ['sometimes', 'nullable', 'exists:courses,id'],
+            'enrolled_under' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'semester' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'sy_last_attended' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'created_at' => ['sometimes', 'nullable', 'date'],
             'status' => ['sometimes', 'string', Rule::in(['pending', 'mailed', 'rejected', 'completed'])],
             'accounting_in_charge' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
