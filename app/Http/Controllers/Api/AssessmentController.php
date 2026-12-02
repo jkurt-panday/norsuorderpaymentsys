@@ -92,7 +92,7 @@ class AssessmentController extends Controller
                 $user = $request->user();
                 if ($user) {
                     $assessment->update([
-                        'accounting_in_charge' => $user->name ?? $user->id,
+                        'accounting_in_charge' => $user->code_name ?? $user->name,
                     ]);
                 }
             }
@@ -226,7 +226,7 @@ class AssessmentController extends Controller
         $user = $request->user();
         $assessment->update([
             'status' => 'mailed',
-            'accounting_in_charge' => $user ? ($user->name ?? $user->id) : $assessment->accounting_in_charge,
+            'accounting_in_charge' => $user ? ($user->code_name ?? $user->name) : $assessment->accounting_in_charge,
         ]);
 
         return response()->json(['message' => 'Assessment Statement of Account emailed successfully.']);
