@@ -1084,8 +1084,9 @@ class GraduateLedgerController extends Controller
         if ($selectedStudentId) {
             $studentRecords = GraduateLedger::with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])
                 ->where('student_id', $selectedStudentId)
-                ->orderBy('id', 'asc')
-                ->get();
+            ->orderBy('transaction_date', $sortDirection)
+            ->orderBy('id', $sortDirection)
+            ->get();
 
             $balanceSummary = $this->calculateStudentBalanceNormalized($studentRecords);
         }
@@ -1111,7 +1112,10 @@ class GraduateLedgerController extends Controller
             'school_year' => ['nullable', 'string', 'max:20'],
             'semester' => ['nullable', 'in:First Semester,Second Semester,Summer'],
             'type' => ['nullable', 'string', 'max:100'],
+            'order' => ['nullable', 'in:latest,oldest'],
         ]);
+
+        $sortDirection = ($validated['order'] ?? 'latest') === 'oldest' ? 'asc' : 'desc';
 
         $studentId = $validated['student_id'] ?? null;
 
@@ -1161,8 +1165,9 @@ class GraduateLedgerController extends Controller
             ->get();
 
         if (filled($validated['type'] ?? null)) {
+            $filterType = strtolower(trim($validated['type']));
             $rawRecords = $rawRecords
-                ->filter(fn (GraduateLedger $record) => $this->transformRecord($record)['arPayment'] === $validated['type'])
+                ->filter(fn (GraduateLedger $record) => strtolower(trim((string) $record->entry_type)) === $filterType || strtolower(trim((string) ($this->transformRecord($record)['arPayment'] ?? ''))) === $filterType)
                 ->values();
         }
 
