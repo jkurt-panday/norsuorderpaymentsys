@@ -9,7 +9,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Spatie\Browsershot\Browsershot;
 use Spatie\LaravelPdf\Facades\Pdf;
 use Throwable;
 
@@ -51,8 +50,6 @@ class SendGraduateLedgerStatementEmail implements ShouldQueue
 
         try {
             $pdf = Pdf::view('pdf.student-ledger-statement', ['student' => $student, 'studentName' => $student->full_name, 'records' => $records, 'summary' => $summary, 'generatedAt' => now()->format('Y-m-d')])
-                ->driver('browsershot')
-                ->withBrowsershot(fn (Browsershot $b) => $b->newHeadless()->timeout(300)->setOption('protocolTimeout', 300_000))
                 ->format('a4')->generatePdfContent();
             Mail::to($student->email)->send(new GraduateLedgerStatementMail(
                 $student,

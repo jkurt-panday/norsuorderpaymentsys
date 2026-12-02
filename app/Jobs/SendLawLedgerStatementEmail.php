@@ -11,7 +11,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Spatie\Browsershot\Browsershot;
 use Spatie\LaravelPdf\Facades\Pdf;
 use Throwable;
 
@@ -78,10 +77,6 @@ class SendLawLedgerStatementEmail implements ShouldQueue
             'semesterLabel' => $semester ?? 'All Terms',
             'generatedAt' => now()->timezone('Asia/Manila')->format('Y-m-d h:i A'),
         ])
-            ->driver('browsershot')
-            ->withBrowsershot(function (Browsershot $browsershot): void {
-                $this->configureBrowsershot($browsershot);
-            })
             ->format('a4')
             ->generatePdfContent();
 
@@ -136,16 +131,7 @@ class SendLawLedgerStatementEmail implements ShouldQueue
         ]);
     }
 
-    /**
-     * Applies the shared Browsershot hardening used by Chrome-rendered statements.
-     */
-    private function configureBrowsershot(Browsershot $browsershot): void
-    {
-        $browsershot
-            ->newHeadless()
-            ->timeout(300)
-            ->setOption('protocolTimeout', 300_000);
-    }
+
 
     /**
      * @param iterable<LawSchoolLedger> $records
