@@ -229,8 +229,8 @@ final class AssessmentImportService
             $cleanContact = '—';
         }
 
-        $syRaw = $this->value($row, ['sylastattended', 'schoolyearlastattended']);
-        $syClean = $syRaw ? trim(preg_replace('/^sy\s+/i', '', $syRaw)) : '—';
+        $syRaw = $this->value($row, ['sylastattended', 'schoolyearlastattended', 'sy_last_attended', 'sy', 'school_year']);
+        $syClean = $syRaw ? trim(preg_replace('/^(sy|school\s+year)\s*/i', '', $syRaw)) : '—';
         if ($syClean === '') {
             $syClean = '—';
         }

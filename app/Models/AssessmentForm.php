@@ -37,6 +37,16 @@ class AssessmentForm extends Model
         'accounting_in_charge',
     ];
 
+    protected static function booted(): void
+    {
+        static::saving(function (AssessmentForm $assessment) {
+            if ($assessment->sy_last_attended) {
+                $cleaned = trim(preg_replace('/^(sy|school\s+year)\s*/i', '', $assessment->sy_last_attended));
+                $assessment->sy_last_attended = $cleaned !== '' ? $cleaned : '—';
+            }
+        });
+    }
+
     /**
      * Get the course associated with the assessment form.
      *
@@ -49,7 +59,7 @@ class AssessmentForm extends Model
 
     public function setSyLastAttendedAttribute(?string $value): void
     {
-        $cleaned = $value ? trim(preg_replace('/^sy\s+/i', '', $value)) : '—';
+        $cleaned = $value ? trim(preg_replace('/^(sy|school\s+year)\s*/i', '', $value)) : '—';
         $this->attributes['sy_last_attended'] = $cleaned !== '' ? $cleaned : '—';
     }
 
@@ -77,7 +87,15 @@ class AssessmentForm extends Model
                 }
             })
             ->when($request->filled('status'), fn (Builder $q) => $q->where('status', $request->input('status')))
-            ->when($request->sy_last_attended, fn ($q, $v) => $q->where('sy_last_attended', $v))
+            ->when($request->sy_last_attended, function ($q, $v) {
+                $cleaned = trim(preg_replace('/^(sy|school\s+year)\s*/i', '', $v));
+                $q->where(function ($query) use ($v, $cleaned) {
+                    $query->where('sy_last_attended', $v)
+                          ->orWhere('sy_last_attended', $cleaned)
+                          ->orWhere('sy_last_attended', 'LIKE', '%'.$cleaned.'%')
+                          ->orWhere('sy_last_attended', 'LIKE', 'SY '.$cleaned);
+                });
+            })
             ->when($request->semester, fn ($q, $v) => $q->where('semester', $v));
     }
 }
