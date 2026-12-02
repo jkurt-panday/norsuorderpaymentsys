@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
@@ -88,13 +89,15 @@ class AdminController extends Controller
 
         if ($search !== '') {
             $like = '%'.mb_strtolower($search).'%';
-            $query->where(fn ($query) => $query->whereRaw('LOWER(name) LIKE ?', [$like])->orWhereRaw('LOWER(email) LIKE ?', [$like]));
+            $query->where(fn ($query) => $query->whereRaw('LOWER(name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(code_name) LIKE ?', [$like])
+                ->orWhereRaw('LOWER(email) LIKE ?', [$like]));
         }
         if (in_array($role, array_column(UserRole::cases(), 'value'), true)) {
             $query->where('role', $role);
         }
 
-        $allowedSorts = ['name', 'email', 'email_verified_at', 'created_at', 'deleted_at'];
+        $allowedSorts = ['name', 'code_name', 'email', 'email_verified_at', 'created_at', 'deleted_at'];
         $sort = (string) $request->query('sort', 'created_at');
         $direction = $request->query('direction') === 'asc' ? 'asc' : 'desc';
         $query->orderBy(in_array($sort, $allowedSorts, true) ? $sort : 'created_at', $direction);
@@ -117,6 +120,7 @@ class AdminController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'code_name' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', Password::defaults()],
             'role' => ['required', Rule::enum(UserRole::class)],
@@ -124,6 +128,7 @@ class AdminController extends Controller
 
         $user = User::create([
             'name' => $validated['name'],
+            'code_name' => Str::upper(trim($validated['code_name'])),
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
         ]);
@@ -138,6 +143,7 @@ class AdminController extends Controller
         $user = User::withTrashed()->findOrFail($id);
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'code_name' => ['required', 'string', 'size:3', 'regex:/^[A-Za-z]{3}$/'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'password' => ['nullable', 'string', Password::defaults()],
             'role' => ['required', Rule::enum(UserRole::class)],
@@ -148,6 +154,7 @@ class AdminController extends Controller
         }
 
         $user->name = $validated['name'];
+        $user->code_name = Str::upper(trim($validated['code_name']));
         $user->email = $validated['email'];
         $user->role = $validated['role'];
         if (! empty($validated['password'])) {
@@ -186,6 +193,7 @@ class AdminController extends Controller
         return [
             'id' => $user->id,
             'name' => $user->name,
+            'code_name' => $user->code_name,
             'email' => $user->email,
             'role' => $user->role,
             'email_verified_at' => $user->email_verified_at?->toISOString(),

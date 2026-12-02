@@ -130,7 +130,7 @@ class GraduateLedgerController extends Controller
 
         $query = GraduateLedger::query();
 
-        $query->with(['student', 'course', 'academicTerm', 'inputByUser:id,name']);
+        $query->with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name']);
 
         $caseSql = "SUM(CASE WHEN LOWER(TRIM(balance_rows.entry_type)) = 'ar' THEN balance_rows.amount WHEN LOWER(TRIM(balance_rows.entry_type)) IN ('payment','adjustment') THEN -balance_rows.amount ELSE 0 END)";
 
@@ -232,7 +232,7 @@ class GraduateLedgerController extends Controller
     public function studentBalance(Student $student): JsonResponse
     {
         $records = GraduateLedger::query()
-            ->with(['student', 'course', 'academicTerm', 'inputByUser:id,name'])
+            ->with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])
             ->where('student_id', $student->id)
             ->orderByDesc('transaction_date')
             ->orderByDesc('id')
@@ -516,7 +516,7 @@ class GraduateLedgerController extends Controller
      */
     public function edit(int $id): Response
     {
-        $record = GraduateLedger::with(['student', 'course', 'academicTerm', 'inputByUser:id,name'])->findOrFail($id);
+        $record = GraduateLedger::with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])->findOrFail($id);
 
         return Inertia::render('graduate-ledger/EditTransaction', [
             'record' => $this->recordForForm($record),
@@ -1082,7 +1082,7 @@ class GraduateLedgerController extends Controller
         ];
 
         if ($selectedStudentId) {
-            $studentRecords = GraduateLedger::with(['student', 'course', 'academicTerm', 'inputByUser:id,name'])
+            $studentRecords = GraduateLedger::with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])
                 ->where('student_id', $selectedStudentId)
                 ->orderBy('id', 'asc')
                 ->get();
@@ -1141,7 +1141,7 @@ class GraduateLedgerController extends Controller
         $student = Student::query()->whereKey($studentId)->firstOrFail();
 
         $rawRecords = GraduateLedger::query()
-            ->with(['student', 'course', 'academicTerm', 'inputByUser:id,name'])
+            ->with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])
             ->where('student_id', $studentId)
             ->when(
                 $validated['school_year'] ?? null,
@@ -1341,7 +1341,7 @@ class GraduateLedgerController extends Controller
         $student = Student::query()->whereKey($studentId)->firstOrFail();
 
         $rawRecords = GraduateLedger::query()
-            ->with(['student', 'course', 'academicTerm', 'inputByUser:id,name'])
+            ->with(['student', 'course', 'academicTerm', 'inputByUser:id,name,code_name'])
             ->where('student_id', $studentId)
             ->when(
                 $schoolYear,

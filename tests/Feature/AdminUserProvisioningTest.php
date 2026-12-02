@@ -64,6 +64,7 @@ class AdminUserProvisioningTest extends TestCase
     {
         return [
             'name' => 'New Staff',
+            'code_name' => 'NST',
             'email' => 'new.staff@norsu.edu.ph',
             'password' => 'CorrectHorseBatteryStaple1!',
             'role' => 'staff',

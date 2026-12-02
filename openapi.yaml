@@ -113,6 +113,12 @@ components:
           type: integer
         name:
           type: string
+        code_name:
+          type: string
+          nullable: true
+          minLength: 3
+          maxLength: 3
+          pattern: '^[A-Z]{3}$'
         email:
           type: string
           format: email
@@ -611,10 +617,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, email, password, role]
+              required: [name, code_name, email, password, role]
               properties:
                 name:
                   type: string
+                code_name:
+                  type: string
+                  minLength: 3
+                  maxLength: 3
+                  pattern: '^[A-Za-z]{3}$'
                 email:
                   type: string
                   format: email

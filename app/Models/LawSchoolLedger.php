@@ -82,11 +82,11 @@ class LawSchoolLedger extends Model
     /** @return BelongsTo<User, $this> */
     public function inputByUser(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'input_by');
+        return $this->belongsTo(User::class, 'input_by')->without('profile');
     }
 
     /**
-     * Returns the display name for who input this record.
+     * Returns the display code for who input this record.
      * Prioritizes imported attribution over manual user entry.
      */
     public function inputByDisplay(): ?string
@@ -95,7 +95,7 @@ class LawSchoolLedger extends Model
             return $this->imported_input_by;
         }
 
-        return $this->inputByUser?->name;
+        return $this->inputByUser?->code_name;
     }
 
     public function getStudentIdFkAttribute(): ?int
