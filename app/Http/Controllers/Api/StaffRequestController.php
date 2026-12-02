@@ -73,6 +73,14 @@ class StaffRequestController extends Controller
             });
         }
 
+        if ($request->filled('student_filter')) {
+            if ($request->student_filter === 'student') {
+                $query->whereNotNull('student_num');
+            } elseif ($request->student_filter === 'non-student') {
+                $query->whereNull('student_num');
+            }
+        }
+
         $sortableColumns = [
             'reference_number', 'firstname_or_office', 'email',
             'amount', 'membership_id', 'created_at',

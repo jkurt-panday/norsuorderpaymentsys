@@ -30,6 +30,7 @@ class DatabaseSeeder extends Seeder
             ['email' => 'admin@norsu.edu.ph'],
             [
                 'name' => 'System Admin',
+                'code_name' => 'ADM',
                 'password' => $adminPassword,
                 'role' => 'admin',
             ]
@@ -41,6 +42,7 @@ class DatabaseSeeder extends Seeder
             ['email' => 'staff@norsu.edu.ph'],
             [
                 'name' => 'Lead Staff',
+                'code_name' => 'STF',
                 'password' => $staffPassword,
                 'role' => 'staff',
             ]

@@ -29,18 +29,22 @@ return new class extends Migration
     public function up(): void
     {
         foreach ($this->tables as $tableName) {
-            Schema::table($tableName, function (Blueprint $table): void {
-                $table->softDeletes();
-            });
+            if (! Schema::hasColumn($tableName, 'deleted_at')) {
+                Schema::table($tableName, function (Blueprint $table): void {
+                    $table->softDeletes();
+                });
+            }
         }
     }
 
     public function down(): void
     {
         foreach (array_reverse($this->tables) as $tableName) {
-            Schema::table($tableName, function (Blueprint $table): void {
-                $table->dropSoftDeletes();
-            });
+            if (Schema::hasColumn($tableName, 'deleted_at')) {
+                Schema::table($tableName, function (Blueprint $table): void {
+                    $table->dropSoftDeletes();
+                });
+            }
         }
     }
 };

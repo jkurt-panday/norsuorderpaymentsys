@@ -42,6 +42,7 @@ class UserManagementTest extends TestCase
 
         $this->actingAs($admin)->post('/admin/users', [
             'name' => 'New Staff',
+            'code_name' => 'nsw',
             'email' => 'new.staff@example.com',
             'password' => 'CorrectHorseBatteryStaple1!',
             'role' => 'staff',
@@ -49,6 +50,7 @@ class UserManagementTest extends TestCase
 
         $user = User::where('email', 'new.staff@example.com')->firstOrFail();
         $this->assertSame('staff', $user->role);
+        $this->assertSame('NSW', $user->code_name);
         $this->assertTrue(Hash::check('CorrectHorseBatteryStaple1!', $user->password));
         $this->assertNotSame('CorrectHorseBatteryStaple1!', $user->password);
     }
@@ -59,7 +61,7 @@ class UserManagementTest extends TestCase
         User::factory()->create(['email' => 'taken@example.com']);
 
         $this->actingAs($admin)->from('/admin/users')->post('/admin/users', [
-            'name' => 'Invalid', 'email' => 'taken@example.com', 'password' => 'CorrectHorseBatteryStaple1!', 'role' => 'owner',
+            'name' => 'Invalid', 'code_name' => 'INV', 'email' => 'taken@example.com', 'password' => 'CorrectHorseBatteryStaple1!', 'role' => 'owner',
         ])->assertRedirect('/admin/users')->assertSessionHasErrors(['email', 'role']);
     }
 
@@ -69,11 +71,12 @@ class UserManagementTest extends TestCase
         $user = User::factory()->staff()->create(['password' => Hash::make('old-password')]);
 
         $this->actingAs($admin)->put("/admin/users/{$user->id}", [
-            'name' => 'Updated User', 'email' => 'updated@example.com', 'password' => 'NewPassword1!', 'role' => 'cashier',
+            'name' => 'Updated User', 'code_name' => 'upd', 'email' => 'updated@example.com', 'password' => 'NewPassword1!', 'role' => 'cashier',
         ])->assertRedirect();
 
         $user->refresh();
         $this->assertSame('Updated User', $user->name);
+        $this->assertSame('UPD', $user->code_name);
         $this->assertSame('cashier', $user->role);
         $this->assertTrue(Hash::check('NewPassword1!', $user->password));
     }
@@ -144,8 +147,29 @@ class UserManagementTest extends TestCase
         $this->assertSoftDeleted('users', ['id' => $user->id]);
 
         $this->actingAs($admin)->put("/admin/users/{$user->id}", [
-            'name' => 'Restored Details', 'email' => 'deleted.updated@example.com', 'password' => '', 'role' => 'staff',
+            'name' => 'Restored Details', 'code_name' => 'RST', 'email' => 'deleted.updated@example.com', 'password' => '', 'role' => 'staff',
         ])->assertRedirect();
         $this->assertDatabaseHas('users', ['id' => $user->id, 'name' => 'Restored Details']);
+    }
+
+    public function test_code_name_is_required_and_must_be_exactly_three_letters(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $base = [
+            'name' => 'Coded User',
+            'email' => 'coded@example.com',
+            'password' => 'CorrectHorseBatteryStaple1!',
+            'role' => 'staff',
+        ];
+
+        $this->actingAs($admin)->from('/admin/users')->post('/admin/users', $base)
+            ->assertRedirect('/admin/users')->assertSessionHasErrors(['code_name']);
+
+        foreach (['AB', 'ABCD', 'A1B', 'ab1'] as $invalid) {
+            $this->actingAs($admin)->from('/admin/users')->post('/admin/users', $base + ['code_name' => $invalid])
+                ->assertRedirect('/admin/users')->assertSessionHasErrors(['code_name']);
+        }
+
+        $this->assertDatabaseMissing('users', ['email' => 'coded@example.com']);
     }
 }
