@@ -1435,8 +1435,9 @@ class LawSchoolLedgerController extends Controller
             );
 
         if (filled($validated['type'] ?? null)) {
+            $filterType = strtolower(trim($validated['type']));
             $records = $records
-                ->filter(fn (LawSchoolLedger $record) => $record->ar_or_payment === $validated['type'])
+                ->filter(fn (LawSchoolLedger $record) => strtolower(trim((string) $record->ar_or_payment)) === $filterType || strtolower(trim((string) $record->entry_type)) === $filterType)
                 ->values();
         }
 
