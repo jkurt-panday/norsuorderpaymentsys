@@ -263,11 +263,11 @@
                         <td class="info-value" style="padding-left: 20px;">{{ $formNumber }}</td>
                     </tr>
                     <tr>
-                        <td class="info-label">Semester:</td>
+                        <td class="info-label" style="width: 150px;">Semester:</td>
                         <td class="info-value" style="padding-left: 20px;">{{ $normalizeText($semesterLabel) }}</td>
                     </tr>
                     <tr>
-                        <td class="info-label">School Year:</td>
+                        <td class="info-label" style="width: 150px;">School Year:</td>
                         <td class="info-value" style="padding-left: 20px;">{{ $normalizeText($schoolYear) }}</td>
                     </tr>
                 </table>
@@ -329,22 +329,48 @@
     </table>
 
     <!-- Dual Signatory Section -->
-    <table class="signature-table">
+    <table class="info-table" style="margin-top: 40px;">
         <tr>
-            <td class="signature-cell">
-                Prepared By
-                <div style="margin-top: 15px; font-style: italic; color: #4b5563;">(SGD)</div>
-                <div class="signatory-name">{{ $user }}</div>
-                <div>Accounting Staff</div>
-                <div style="margin-top: 15px;">Date: {{ now('Asia/Manila')->format('n/j/Y') }}</div>
+            <!-- LEFT BLOCK -->
+            <td style="width: 50%;">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr>
+                        <td>Prepared By</td>
+                    </tr>
+                    <tr>
+                        <td style="padding-top: 15px; font-style: italic; color: #4b5563;">(SGD)</td>
+                    </tr>
+                    <tr>
+                        <td class="font-bold" style="padding-top: 20px;">{{ $user }}</td>
+                    </tr>
+                    <tr>
+                        <td>Accounting Staff</td>
+                    </tr>
+                    <tr>
+                        <td style="padding-top: 15px;">Date: {{ now('Asia/Manila')->format('n/j/Y') }}</td>
+                    </tr>
+                </table>
             </td>
 
-            <td class="signature-cell">
-                Certified Correct
-                <div style="margin-top: 15px; font-style: italic; color: #4b5563;">(SGD)</div>
-                <div class="signatory-name">{{ $signatoryName }}, {{ $authofficialcourse }}</div>
-                <div>{{ $signatoryPosition }}</div>
-                <div style="margin-top: 15px;">Date: {{ now('Asia/Manila')->format('n/j/Y') }}</div>
+            <!-- RIGHT BLOCK -->
+            <td style="width: 50%;">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr>
+                        <td>Certified Correct</td>
+                    </tr>
+                    <tr>
+                        <td style="padding-top: 15px; font-style: italic; color: #4b5563;">(SGD)</td>
+                    </tr>
+                    <tr>
+                        <td class="font-bold" style="padding-top: 20px;">{{ $signatoryName }}, {{ $authofficialcourse }}</td>
+                    </tr>
+                    <tr>
+                        <td>{{ $signatoryPosition }}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding-top: 15px;">Date: {{ now('Asia/Manila')->format('n/j/Y') }}</td>
+                    </tr>
+                </table>
             </td>
         </tr>
     </table>
