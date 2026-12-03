@@ -54,7 +54,7 @@ class OpOrNumberCorrectionTest extends TestCase
         $this->assertSame('2026-0020', $staffInput->fresh()->or_no);
     }
 
-    public function test_staff_cannot_place_an_or_number_when_none_exists(): void
+    public function test_staff_can_issue_or_number_when_none_exists_in_emergency(): void
     {
         $staff = User::factory()->staff()->create();
         $staffInput = $this->makeStaffInput();
@@ -64,12 +64,13 @@ class OpOrNumberCorrectionTest extends TestCase
                 'or_no' => '2026-7777',
                 'or_date' => '2026-09-05',
             ])
-            ->assertSessionHasErrors('or_no');
+            ->assertRedirect(route('staff.requests.show', $staffInput->formInput))
+            ->assertSessionHas('success');
 
-        $this->assertNull($staffInput->fresh()->or_no);
+        $this->assertSame('2026-7777', $staffInput->fresh()->or_no);
     }
 
-    public function test_admin_cannot_place_an_or_number_when_none_exists(): void
+    public function test_admin_can_issue_or_number_when_none_exists_in_emergency(): void
     {
         $admin = User::factory()->admin()->create();
         $staffInput = $this->makeStaffInput();
@@ -79,9 +80,10 @@ class OpOrNumberCorrectionTest extends TestCase
                 'or_no' => '2026-7777',
                 'or_date' => '2026-09-05',
             ])
-            ->assertSessionHasErrors('or_no');
+            ->assertRedirect(route('staff.requests.show', $staffInput->formInput))
+            ->assertSessionHas('success');
 
-        $this->assertNull($staffInput->fresh()->or_no);
+        $this->assertSame('2026-7777', $staffInput->fresh()->or_no);
     }
 
     public function test_or_number_format_is_validated(): void

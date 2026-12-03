@@ -18,14 +18,18 @@ class ReferenceNumberService
             $year = $now->year;
             $month = $now->month;
 
-            $sequence = YearSequence::lockForUpdate()
-                ->firstOrCreate(
-                    ['year' => $year],
-                    [
-                        'month' => $month,
-                        'op_number' => 0,
-                    ]
-                );
+            $sequence = YearSequence::withTrashed()->where('year', $year)->lockForUpdate()->first();
+            if ($sequence) {
+                if ($sequence->trashed()) {
+                    $sequence->restore();
+                }
+            } else {
+                $sequence = YearSequence::create([
+                    'year' => $year,
+                    'month' => $month,
+                    'op_number' => 0,
+                ]);
+            }
 
             $sequence->increment('op_number');
 

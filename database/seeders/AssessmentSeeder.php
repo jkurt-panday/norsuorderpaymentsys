@@ -26,13 +26,10 @@ class AssessmentSeeder extends Seeder
 
         // Reset YearSequence for current year/month to avoid duplicate reference numbers
         $now = now();
-        YearSequence::where('year', $now->year)->delete();
-        YearSequence::create([
-            'year' => $now->year,
-            'month' => $now->month,
-            'op_number' => 0,
-            'assessment_number' => 0,
-        ]);
+        YearSequence::updateOrCreate(
+            ['year' => $now->year],
+            ['month' => $now->month, 'op_number' => 0, 'assessment_number' => 0]
+        );
 
         $faker = FakerFactory::create();
         $referenceNumbers = app(ReferenceNumberService::class);

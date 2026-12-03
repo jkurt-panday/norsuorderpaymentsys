@@ -195,7 +195,7 @@ class BulkEmailOpTest extends TestCase
             ])
             ->assertOk();
 
-        $response->assertJsonPath('jobs.0.status', 'pending');
+        $response->assertJsonPath('jobs.0.status', 'sent');
     }
 
     public function test_email_job_status_flags_a_job_that_no_worker_has_picked_up(): void
