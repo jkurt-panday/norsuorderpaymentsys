@@ -97,10 +97,14 @@ final class AssessmentImportService
         if (! $dryRun && ! empty($maxSequences)) {
             DB::transaction(function () use ($maxSequences) {
                 foreach ($maxSequences as $year => $number) {
-                    $sequence = YearSequence::lockForUpdate()->firstOrCreate(
-                        ['year' => $year],
-                        ['month' => 1, 'op_number' => 0, 'assessment_number' => 0]
-                    );
+                    $sequence = YearSequence::withTrashed()->where('year', $year)->lockForUpdate()->first();
+                    if ($sequence) {
+                        if ($sequence->trashed()) {
+                            $sequence->restore();
+                        }
+                    } else {
+                        $sequence = YearSequence::create(['year' => $year, 'month' => 1, 'op_number' => 0, 'assessment_number' => 0]);
+                    }
                     if ((int) $sequence->assessment_number < $number) {
                         $sequence->update(['assessment_number' => $number]);
                     }

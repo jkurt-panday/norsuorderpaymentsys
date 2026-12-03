@@ -469,11 +469,7 @@ class StaffInputController extends Controller
                     ->lockForUpdate()
                     ->findOrFail($staffInput->id);
 
-                // Guard again inside the lock: the cashier could have cleared
-                // the OR number between validation and this write.
-                if (blank($lockedRequest->or_no)) {
-                    return;
-                }
+                // Allow staff/admin to issue OR number when none exists (emergency creation).
 
                 $lockedRequest->update([
                     'or_no' => $validated['or_no'],

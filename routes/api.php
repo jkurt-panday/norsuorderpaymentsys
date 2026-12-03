@@ -108,9 +108,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/exports/{export}', [StaffRequestController::class, 'exportStatus'])->name('exports.status');
             Route::get('/exports/{export}/download', [StaffRequestController::class, 'exportDownload'])->name('exports.download');
             Route::post('/process', [StaffRequestController::class, 'store'])->name('store');
-            Route::post('/import', [OrderOfPaymentImportController::class, 'store'])->middleware('throttle:import')->name('import');
-            Route::get('/imports/{batch}', [OrderOfPaymentImportController::class, 'show'])->name('imports.show');
-            Route::post('/imports/{batch}/cancel', [OrderOfPaymentImportController::class, 'cancel'])->name('imports.cancel');
+            Route::post('/import', OrderOfPaymentImportController::class)->middleware('throttle:import')->name('import');
             Route::get('/email-recipients', [StaffRequestController::class, 'emailRecipients'])->name('emailRecipients');
             Route::get('/student-search', [StaffRequestController::class, 'searchStudents'])
                 ->middleware('throttle:search')
