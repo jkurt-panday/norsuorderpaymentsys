@@ -23,11 +23,23 @@ final class AssessmentImportController extends Controller
             'operation' => $request->boolean('dry_run') ? 'preview' : 'commit',
             'status' => 'queued',
             'clean_data_path' => $cleanPath,
+            'selected_references' => $request->input('selected_references'),
         ]);
 
-        ProcessAssessmentImport::dispatch($batch->id);
+        // Assessment imports are intentionally processed in-request in this deployment.
+        // This keeps the import usable without requiring a queue worker process.
+        try {
+            app(ProcessAssessmentImport::class, ['batchId' => $batch->id])->handle();
+            $batch->refresh();
+        } catch (\Throwable $exception) {
+            $batch->refresh();
+            report($exception);
+            return response()->json(['message' => $batch->error_message ?? 'Assessment import failed.', 'data' => $this->payload($batch)], 422);
+        }
 
-        return response()->json(['message' => 'Assessment import queued.', 'data' => $this->payload($batch)], 202);
+        // Keep 202 for client compatibility; the returned batch is already terminal
+        // when no queue worker is configured.
+        return response()->json(['message' => 'Assessment import completed.', 'data' => $this->payload($batch)], 202);
     }
 
     public function show(Request $request, ImportBatch $batch): JsonResponse
