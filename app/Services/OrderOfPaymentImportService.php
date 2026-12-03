@@ -18,21 +18,50 @@ use RuntimeException;
 
 final class OrderOfPaymentImportService
 {
-    public function import(UploadedFile $cleanFile, ?UploadedFile $responsesFile = null, bool $dryRun = false, ?array $selectedReferences = null): OrderOfPaymentImportResult
+    private const CHUNK_SIZE = 500;
+
+    /** @var array<string,bool> */
+    private array $existingSerials = [];
+    /** @var array<string,int> */
+    private array $paymentOptions = [];
+    /** @var array<string,int> */
+    private array $banks = [];
+    /** @var array<string,int> */
+    private array $uacs = [];
+
+    public function import(UploadedFile $cleanFile, ?UploadedFile $responsesFile = null, bool $dryRun = false, ?array $selectedReferences = null, ?callable $progress = null): OrderOfPaymentImportResult
     {
-        $clean = $this->readCsv($cleanFile);
-        $responses = $responsesFile ? $this->readCsv($responsesFile) : [];
         $responseByTimestamp = [];
-        foreach ($responses as $row) {
-            $key = $this->timestampKey($this->value($row, ['timestamp']));
-            if ($key !== '') $responseByTimestamp[$key][] = $row;
+        if ($responsesFile) {
+            foreach ($this->readCsv($responsesFile) as $responseInfo) {
+                $row = $responseInfo['data'];
+                $key = $this->timestampKey($this->value($row, ['timestamp']));
+                if ($key !== '') $responseByTimestamp[$key][] = $row;
+            }
         }
+
+        $references = [];
+        $total = 0;
+        foreach ($this->readCsv($cleanFile) as $rowInfo) {
+            $total++;
+            $serial = $this->normalizeSerial($this->value($rowInfo['data'], ['serialno','referencenumber','reference']));
+            if ($serial !== '') $references[$serial] = true;
+        }
+        $this->preloadLookups(array_keys($references));
+        $selected = $selectedReferences === null ? null : array_fill_keys(array_map(fn ($reference) => $this->normalizeSerial((string) $reference), $selectedReferences), true);
 
         $result = ['imported'=>0,'updated'=>0,'skipped'=>0,'duplicates'=>0,'unmatched'=>0,'warnings'=>[],'details'=>[]];
         $seen = [];
         $maxSequences = [];
+        $pending = [];
+        $processed = 0;
+        if ($progress) $progress(['total'=>$total, 'processed'=>0]);
 
-        foreach ($clean as $rowNumber => $row) {
+        foreach ($this->readCsv($cleanFile) as $rowInfo) {
+            $rowNumber = $rowInfo['line'];
+            $row = $rowInfo['data'];
+            $processed++;
+
             $serial = $this->normalizeSerial($this->value($row, ['serialno','referencenumber','reference']));
             $timestamp = $this->value($row, ['timestamp']);
             $response = null;
@@ -86,8 +115,8 @@ final class OrderOfPaymentImportService
             if ($paymentDetails['unresolved']) {
                 $result['warnings'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'message'=>'Payment detail category was not found in master data.'];
             }
-            $existing = FormInput::where('reference_number', $serial)->exists();
-            if (!$dryRun && $selectedReferences !== null && !in_array($serial, $selectedReferences, true)) {
+            $existing = isset($this->existingSerials[$serial]);
+            if (!$dryRun && $selected !== null && !isset($selected[$serial])) {
                 $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'not_selected','message'=>'Row was not selected for confirmation.','selectable'=>true,'existing'=>$existing];
                 continue;
             }
@@ -95,53 +124,20 @@ final class OrderOfPaymentImportService
             $staffData = $this->staffData($row, $refDate, $processedAt);
             $links = $this->externalLinks($row, $response);
             $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>$existing ? 'update' : 'importable','message'=>$existing ? 'Existing request will be updated.' : 'Ready to import.','selectable'=>true,'existing'=>$existing];
-            try {
-                if (!$dryRun) {
-                    DB::transaction(function () use ($formData, $staffData, $links, &$result, $serial, &$maxSequences, $paymentDetails): void {
-                        $existing = FormInput::where('reference_number', $serial)->lockForUpdate()->first();
-                        if ($existing) {
-                            $updates = array_filter($formData, static fn ($v) => $v !== null && $v !== '');
-                            // Null is meaningful for payment_detail_option_id: an unknown
-                            // imported value must clear a stale option on re-import.
-                            if (array_key_exists('payment_detail_option_id', $formData)) {
-                                $updates['payment_detail_option_id'] = $formData['payment_detail_option_id'];
-                            }
-                            $existing->update($updates);
-                            $form = $existing;
-                            $result['updated']++;
-                        } else {
-                            $form = FormInput::create($formData);
-                            $result['imported']++;
-                        }
-                        $staff = StaffInput::updateOrCreate(['form_input_id'=>$form->id], $staffData);
-                        if ($paymentDetails['source_text'] !== '') {
-                            $form->note()->updateOrCreate([], [
-                                'note' => $paymentDetails['note'] !== '' ? $paymentDetails['note'] : null,
-                                'source_text' => $paymentDetails['source_text'],
-                            ]);
-                        }
-                        foreach ($links as $link) {
-                            SupportingDocument::firstOrCreate(['form_input_id'=>$form->id,'external_url'=>$link], [
-                                'original_filename' => 'Reference document', 'external_url'=>$link, 'storage_provider'=>'external', 'uploaded_at'=>now(),
-                            ]);
-                        }
-                        $parts = explode('-', $serial);
-                        $year = (int) $parts[0]; $number = (int) $parts[2];
-                        $maxSequences[$year] = max($maxSequences[$year] ?? 0, $number);
-                        if (!$staff->ref_document_id && $links !== []) {
-                            $doc = SupportingDocument::where('form_input_id',$form->id)->where('external_url',$links[0])->first();
-                            $staff->update(['ref_document_id'=>$doc?->id]);
-                        }
-                    });
-                } else {
-                    if ($existing) $result['updated']++;
-                    else $result['imported']++;
+            if ($dryRun) {
+                if ($existing) $result['updated']++; else $result['imported']++;
+            } else {
+                $pending[] = compact('rowNumber', 'serial', 'formData', 'staffData', 'links', 'paymentDetails', 'existing');
+                if (count($pending) >= self::CHUNK_SIZE) {
+                    $this->saveChunk($pending, $result, $maxSequences);
+                    $pending = [];
+                    if ($progress && !$progress(['total'=>$total, 'processed'=>$processed, 'imported'=>$result['imported'], 'updated'=>$result['updated'], 'skipped'=>$result['skipped']])) break;
                 }
-            } catch (\Throwable $e) {
-                $result['skipped']++;
-                $result['details'][] = ['row'=>$rowNumber,'reference_number'=>$serial,'status'=>'skipped','message'=>'Import failed: '.$e->getMessage(),'selectable'=>true,'existing'=>$existing];
             }
+            if ($progress && $dryRun && !$progress(['total'=>$total, 'processed'=>$processed, 'imported'=>$result['imported'], 'updated'=>$result['updated'], 'skipped'=>$result['skipped']])) break;
         }
+
+        if (!$dryRun && $pending) $this->saveChunk($pending, $result, $maxSequences);
 
         if (!$dryRun) {
             DB::transaction(function () use ($maxSequences): void {
@@ -156,32 +152,43 @@ final class OrderOfPaymentImportService
         );
     }
 
-    /** @return array<int,array<string,string>> */
-    private function readCsv(UploadedFile $file): array
+    /** @return iterable<int,array{line:int,data:array<string,string>}> */
+    private function readCsv(UploadedFile $file): iterable
     {
         if (strtolower($file->getClientOriginalExtension()) !== 'csv') throw new RuntimeException('Only CSV files are supported.');
         $handle = fopen($file->getRealPath(), 'rb');
         if (!$handle) throw new RuntimeException('Unable to read CSV file.');
-        $headers = fgetcsv($handle);
-        if (!$headers) throw new RuntimeException('CSV is empty.');
-        $headers = array_map(fn ($h) => $this->header((string) $h), $headers);
-        $rows = []; $line = 1;
-        while (($values = fgetcsv($handle)) !== false) {
-            $line++;
-            if (count(array_filter($values, fn ($v) => trim((string)$v) !== '')) === 0) continue;
-            $row = [];
-            foreach ($headers as $i => $header) {
-                if ($header === '') continue;
-                $value = trim((string) ($values[$i] ?? ''));
-                // Google Sheets exports can contain duplicate labels (notably Amount).
-                // Preserve the first populated value instead of allowing a later blank
-                // derived column to overwrite the source value.
-                if (! array_key_exists($header, $row) || $row[$header] === '') $row[$header] = $value;
+        try {
+            $headers = fgetcsv($handle);
+            if (!$headers) throw new RuntimeException('CSV is empty.');
+            $headers = array_map(fn ($h) => $this->header((string) $h), $headers);
+            $line = 1;
+            while (($values = fgetcsv($handle)) !== false) {
+                $line++;
+                if (count(array_filter($values, fn ($v) => trim((string)$v) !== '')) === 0) continue;
+                $row = [];
+                foreach ($headers as $i => $header) {
+                    if ($header === '') continue;
+                    $value = trim((string) ($values[$i] ?? ''));
+                    if (!array_key_exists($header, $row) || $row[$header] === '') $row[$header] = $value;
+                }
+                yield ['line'=>$line, 'data'=>$row];
             }
-            $rows[$line] = $row;
+        } finally { fclose($handle); }
+    }
+
+    private function preloadLookups(array $serials): void
+    {
+        $this->existingSerials = [];
+        $this->paymentOptions = [];
+        $this->banks = [];
+        $this->uacs = [];
+        foreach (array_chunk(array_unique($serials), self::CHUNK_SIZE) as $chunk) {
+            foreach (FormInput::whereIn('reference_number', $chunk)->pluck('reference_number') as $serial) $this->existingSerials[(string) $serial] = true;
         }
-        fclose($handle);
-        return $rows;
+        $this->paymentOptions = PaymentDetailOption::pluck('id', 'payment_desc')->mapWithKeys(fn ($id, $desc) => [Str::lower(trim($desc)) => (int) $id])->toArray();
+        $this->banks = BankAccountInfo::pluck('id', 'fund_cluster')->mapWithKeys(fn ($id, $cluster) => [Str::lower(trim($cluster)) => (int) $id])->toArray();
+        foreach (UACS::query()->get(['id','uacs_object_code','rca_code']) as $item) foreach ([$item->uacs_object_code, $item->rca_code] as $code) if ($code) $this->uacs[Str::lower(trim($code))] = (int) $item->id;
     }
 
     private function header(string $value): string { return preg_replace('/[^a-z0-9]/', '', Str::lower(trim($value))) ?? ''; }
@@ -229,16 +236,42 @@ final class OrderOfPaymentImportService
         }
         $aliases = ['payment for graduate school - balance' => 'Payment for Graduate School - Balance in full','payment for school of law - balance' => 'Payment for School of Law - Balance in full'];
         $normalized = Str::lower(trim($category)); $category = $aliases[$normalized] ?? $category;
-        $optionId = PaymentDetailOption::query()->whereIn('payment_desc', PaymentDetailOption::CANONICAL_DESCRIPTIONS)->whereRaw('LOWER(TRIM(payment_desc)) = ?', [Str::lower(trim($category))])->value('id');
+        $optionId = $this->paymentOptions[Str::lower(trim($category))] ?? null;
         if ($optionId === null && $note === '') $note = 'Unmapped payment detail from import.';
         return ['option_id' => $optionId, 'note' => $note, 'source_text' => $source, 'unresolved' => $optionId === null];
     }
     private function bankId(string $value): ?int
     {
         $value = trim($value); if ($value === '') return null;
-        return BankAccountInfo::query()->whereRaw('LOWER(TRIM(fund_cluster)) = ?', [Str::lower($value)])->value('id');
+        return $this->banks[Str::lower($value)] ?? null;
     }
-    private function uacsId(string $value): ?int { if ($value==='') return null; $code = trim(explode('-', $value, 2)[0]); return UACS::query()->where('uacs_object_code',$code)->orWhere('rca_code',$code)->value('id'); }
+    private function uacsId(string $value): ?int { if ($value==='') return null; $code = Str::lower(trim(explode('-', $value, 2)[0])); return $this->uacs[$code] ?? null; }
+    private function saveChunk(array $items, array &$result, array &$maxSequences): void
+    {
+        try {
+            DB::transaction(function () use ($items, &$result, &$maxSequences): void {
+                foreach ($items as $item) $this->saveOne($item, $result, $maxSequences);
+            });
+        } catch (\Throwable $chunkError) {
+            foreach ($items as $item) {
+                try { DB::transaction(fn () => $this->saveOne($item, $result, $maxSequences)); }
+                catch (\Throwable $error) { $result['skipped']++; $result['details'][] = ['row'=>$item['rowNumber'],'reference_number'=>$item['serial'],'status'=>'skipped','message'=>'Import failed: '.$error->getMessage(),'selectable'=>true,'existing'=>$item['existing']]; }
+            }
+        }
+    }
+
+    private function saveOne(array $item, array &$result, array &$maxSequences): void
+    {
+        $existing = FormInput::where('reference_number', $item['serial'])->lockForUpdate()->first();
+        if ($existing) { $updates = array_filter($item['formData'], static fn ($v) => $v !== null && $v !== ''); $updates['payment_detail_option_id'] = $item['formData']['payment_detail_option_id']; $existing->update($updates); $form = $existing; $result['updated']++; }
+        else { $form = FormInput::create($item['formData']); $result['imported']++; }
+        $staff = StaffInput::updateOrCreate(['form_input_id'=>$form->id], $item['staffData']);
+        if ($item['paymentDetails']['source_text'] !== '') $form->note()->updateOrCreate([], ['note'=>$item['paymentDetails']['note'] !== '' ? $item['paymentDetails']['note'] : null, 'source_text'=>$item['paymentDetails']['source_text']]);
+        foreach ($item['links'] as $link) SupportingDocument::firstOrCreate(['form_input_id'=>$form->id,'external_url'=>$link], ['original_filename'=>'Reference document','external_url'=>$link,'storage_provider'=>'external','uploaded_at'=>now()]);
+        $parts = explode('-', $item['serial']); $year = (int) $parts[0]; $number = (int) ($parts[2] ?? 0); $maxSequences[$year] = max($maxSequences[$year] ?? 0, $number);
+        if (!$staff->ref_document_id && $item['links'] !== []) { $doc = SupportingDocument::where('form_input_id',$form->id)->where('external_url',$item['links'][0])->first(); $staff->update(['ref_document_id'=>$doc?->id]); }
+    }
+
     /** @return list<string> */
     private function externalLinks(array $row, ?array $response): array { $values = array_merge(array_values(array_filter($row, fn($v,$k)=>str_contains($k,'refdoc')||str_contains($k,'supportingdocument'),ARRAY_FILTER_USE_BOTH)), $response ? array_values(array_filter($response, fn($v,$k)=>str_contains($k,'supportingdocument'),ARRAY_FILTER_USE_BOTH)) : []); return array_values(array_unique(array_filter($values, fn($url)=>filter_var($url,FILTER_VALIDATE_URL) && in_array(Str::lower(parse_url($url,PHP_URL_SCHEME) ?: ''),['https'],true) && preg_match('/(drive\.google\.com|docs\.google\.com)/i',$url)))); }
 }

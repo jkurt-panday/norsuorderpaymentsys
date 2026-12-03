@@ -14,8 +14,8 @@ final class OrderOfPaymentImportController extends Controller
     {
         // This synchronous import can process thousands of rows and must outlive
         // the application's default 30-second PHP execution limit.
-        @ini_set('max_execution_time', '90');
-        @set_time_limit(90);
+        @ini_set('max_execution_time', (string) config('imports.op_timeout', 600));
+        @set_time_limit((int) config('imports.op_timeout', 600));
 
         try {
             $result = $service->import(
@@ -26,7 +26,8 @@ final class OrderOfPaymentImportController extends Controller
             );
             return response()->json(['message' => 'Order-of-payment import completed.', 'data' => $result->toArray()]);
         } catch (Throwable $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            report($e);
+            return response()->json(['message' => 'The order-of-payment import could not be completed.'], 422);
         }
     }
 }
