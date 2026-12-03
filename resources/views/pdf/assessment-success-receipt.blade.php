@@ -6,49 +6,340 @@
     <title>
         Assessment Receipt #{{ $assessmentForm->reference_number }}
     </title>
-    @php
-        // Inline the compiled Tailwind entry so Browsershot does not need to
-        // fetch CSS through the tunnel while generating the PDF.
-        $viteManifestPath = public_path('build/manifest.json');
-        $viteManifest = is_file($viteManifestPath)
-            ? json_decode(file_get_contents($viteManifestPath), true)
-            : [];
-        $tailwindCssFile = $viteManifest['resources/css/app.css']['file'] ?? null;
-        $tailwindCssPath = $tailwindCssFile
-            ? public_path('build/'.$tailwindCssFile)
-            : null;
-        $tailwindCss = $tailwindCssPath && is_file($tailwindCssPath)
-            ? file_get_contents($tailwindCssPath)
-            : '';
-    @endphp
-    <style>
-        @page { size: A4; margin: 12mm; }
+    {{--
+        Legacy Tailwind manifest/CSS injection (kept for reference; Dompdf does
+        not reliably support the generated utility CSS or modern declarations).
+
+        @php
+            $viteManifestPath = public_path('build/manifest.json');
+            $viteManifest = is_file($viteManifestPath)
+                ? json_decode(file_get_contents($viteManifestPath), true)
+                : [];
+            $tailwindCssFile = $viteManifest['resources/css/app.css']['file'] ?? null;
+            $tailwindCssPath = $tailwindCssFile
+                ? public_path('build/'.$tailwindCssFile)
+                : null;
+            $tailwindCss = $tailwindCssPath && is_file($tailwindCssPath)
+                ? file_get_contents($tailwindCssPath)
+                : '';
+        @endphp
         {!! $tailwindCss !!}
-        body {
-            font-family: 'Instrumental Sans', sans-serif;
-            background: white;
+    --}}
+    <style>
+        @page {
+            size: A4;
+            margin: 12mm;
         }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #fff;
+            color: #1f2937;
+        }
+
+        .page-container {
+            width: 100%;
+            max-width: 896px;
+            margin: 0 auto;
+            overflow: hidden;
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            background: #ffffff;
+        }
+
+        .receipt-header {
+            padding: 32px 24px;
+            background: #2563eb;
+            color: #ffffff;
+            text-align: center;
+        }
+
+        .logo-container {
+            text-align: center;
+        }
+
+        .logo-container img {
+            width: 300px;
+            height: auto;
+        }
+
+        .success-icon {
+            position: relative;
+            width: 80px;
+            height: 80px;
+            margin: 12px auto 0;
+            border: 1px solid #dbeafe;
+            border-radius: 50%;
+            background: #5b8df0;
+            text-align: center;
+        }
+
+        .check-mark {
+            position: absolute;
+            display: inline-block;
+            color: #ffffff;
+            font-family: 'DejaVu Sans', sans-serif;
+            font-size: 52px;
+            line-height: 1;
+            font-weight: 700;
+            top: 5px;
+            left: 20px
+        }
+
+        .success-title {
+            margin: 12px 0 0;
+            color: #86efac;
+            font-size: 24px;
+            line-height: 32px;
+            font-weight: 700;
+        }
+
+        .success-message {
+            margin: 4px 0 0;
+            color: #dbeafe;
+            font-size: 14px;
+            line-height: 20px;
+        }
+
+        .receipt-body {
+            padding: 24px;
+        }
+
+        .reference-box {
+            margin-bottom: 24px;
+            padding: 20px;
+            background: #eff6ff;
+            border: 1px solid #dbeafe;
+            border-radius: 12px;
+            text-align: center;
+        }
+
+        .label {
+            display: block;
+            color: #9ca3af;
+            font-size: 10px;
+            line-height: 14px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .reference-number {
+            margin: 4px 0;
+            color: #1d4ed8;
+            font-family: 'Geist Mono', 'DejaVu Sans Mono', monospace !important;
+            font-size: 24px;
+            line-height: 32px;
+            font-weight: bold;
+            letter-spacing: 0.05em;
+            word-wrap: break-word;
+        }
+
+        .hint {
+            margin: 0;
+            color: #9ca3af;
+            font-size: 11px;
+            line-height: 16px;
+        }
+
+        .detail-section {
+            margin-bottom: 24px;
+        }
+
+        .section-heading {
+            margin: 0 0 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #f3f4f6;
+            color: #1e3a8a;
+            font-size: 12px;
+            line-height: 16px;
+            font-weight: 700;
+        }
+
+        .contact-grid {
+            margin: 0 -8px;
+        }
+
+        .identity-grid {
+            margin: 0 -8px;
+        }
+
+        .assessment-grid {
+            margin: 0 -8px;
+        }
+
+        .field-grid > div {
+            padding-right: 8px;
+            padding-left: 8px;
+        }
+
+        .field-grid .full-width {
+            padding-left: 8px;
+        }
+
+        .field-grid .field-label {
+            margin-top: 0;
+        }
+
+        .field-grid .field-value {
+            display: inline;
+        }
+
+        .badge-field .field-label {
+            margin-bottom: 4px;
+        }
+
+        .footer-note {
+            margin: 0;
+        }
+
+        .section-heading svg {
+            width: 16px;
+            height: 16px;
+            color: #2563eb;
+            vertical-align: middle;
+        }
+
+        .field-grid {
+            display: table;
+            width: 100%;
+            table-layout: fixed;
+            font-size: 12px;
+            line-height: 16px;
+        }
+
+        .field-grid > div {
+            display: table-cell;
+            padding-right: 16px;
+            vertical-align: top;
+        }
+
+        .field-grid.two-columns > div {
+            width: 50%;
+        }
+
+        .field-grid.three-columns > div {
+            width: 33.333%;
+        }
+
+        .field-grid .full-width {
+            display: block;
+            width: 100%;
+            margin-bottom: 12px;
+            padding-right: 0;
+        }
+
+        .contact-grid {
+            margin-bottom: 0;
+        }
+
+        .identity-grid {
+            display: block;
+        }
+
+        .identity-grid > div {
+            display: block;
+            width: 100%;
+            margin-bottom: 12px;
+            padding-right: 0;
+        }
+
+        .assessment-grid {
+            display: table;
+        }
+
+        .assessment-grid > div {
+            display: table-cell;
+            width: 33.333%;
+            padding-right: 16px;
+            vertical-align: top;
+        }
+
+        .field-label {
+            display: block;
+            margin-bottom: 4px;
+            color: #9ca3af;
+            font-size: 10px;
+            line-height: 14px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .field-label svg {
+            width: 12px;
+            height: 12px;
+            color: #9ca3af;
+            vertical-align: middle;
+        }
+
+        .field-value {
+            color: #1f2937;
+            font-weight: 700;
+            word-wrap: break-word;
+        }
+
+        .status-pill {
+            display: inline-block;
+            padding: 4px 12px;
+            border: 1px solid;
+            border-radius: 999px;
+            font-weight: 700;
+        }
+
+        .status-green {
+            border-color: #a7f3d0;
+            background: #d1fae5;
+            color: #047857;
+        }
+
+        .status-blue {
+            border-color: #bfdbfe;
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .status-amber {
+            border-color: #fde68a;
+            background: #fef3c7;
+            color: #b45309;
+        }
+
+        .status-neutral {
+            border-color: #e2e8f0;
+            background: #f1f5f9;
+            color: #334155;
+        }
+
+        .receipt-footer {
+            padding-top: 8px;
+            border-top: 1px solid #f3f4f6;
+            text-align: center;
+        }
+
         @media print {
             body {
-                background: white !important;
+                background: #ffffff;
             }
-            .print-hidden {
-                display: none !important;
-            }
-            .print-card {
-                box-shadow: none !important;
+
+            .page-container {
+                box-shadow: none;
             }
         }
     </style>
 </head>
 
-<body class="bg-gray-100">
-    <div class="page-container mx-auto max-w-4xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-lg">
+<body>
+    {{-- Legacy utility classes: body bg-gray-100; page-container mx-auto max-w-4xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-lg; header relative rounded-b-2xl rounded-t-2xl bg-linear-to-b from-blue-600 to-blue-400 px-6 py-8 text-center text-white --}}
+    <div class="page-container">
         <!-- Header -->
-        <div class="relative rounded-b-2xl rounded-t-2xl bg-linear-to-b from-blue-600 to-blue-400 px-6 py-8 text-center text-white">
+        <div class="receipt-header">
 
             <!-- NORSU Logo -->
-            <div class="mx-auto flex items-center justify-center">
+            <div class="logo-container">
                 <img
                     src="data:image/png;base64,{{ base64_encode(file_get_contents(public_path('finance_logo1.png'))) }}"
                     alt="NORSU Logo"
@@ -57,15 +348,15 @@
             </div>
 
             <!-- Success Icon -->
-            <div class="mx-auto mt-3 flex h-20 w-20 items-center justify-center rounded-full bg-white/15 backdrop-blur-sm border border-white/20">
-                <x-lucide-circle-check class="h-12 w-12 text-white" />
+            <div class="success-icon">
+                <span class="check-mark" aria-label="Success">✓</span>
             </div>
 
-            <h2 class="mt-3 text-2xl font-bold text-green-300">
+            <h2 class="success-title">
                 Submission Successful!
             </h2>
 
-            <p class="mt-1 text-sm text-blue-100">
+            <p class="success-message">
                 Your assessment request has been submitted successfully.
             </p>
 
@@ -73,21 +364,22 @@
 
 
         <!-- Receipt Body -->
-        <div class="space-y-6 p-6">
+        {{-- Legacy utility classes: space-y-6 p-6 --}}
+        <div class="receipt-body">
 
 
             <!-- Reference Number -->
-            <div class="rounded-xl border border-blue-100 bg-blue-50 p-5 text-center">
+            <div class="reference-box">
 
-                <p class="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                <p class="label">
                     Reference Number
                 </p>
 
-                <p class="my-1 break-all font-mono text-2xl font-black tracking-wider text-blue-700">
+                <p class="reference-number">
                     {{ $assessmentForm->reference_number }}
                 </p>
 
-                <p class="text-[11px] text-gray-400">
+                <p class="hint">
                     Please keep this reference number for tracking your request.
                 </p>
 
@@ -95,30 +387,34 @@
 
 
             <!-- Contact Information -->
-            <div>
+            <div class="detail-section">
 
-                <h3 class="mb-3 flex items-center gap-1.5 border-b border-gray-100 pb-2 text-xs font-bold text-blue-900">
+                {{-- Legacy classes: mb-3 flex items-center gap-1.5 border-b border-gray-100 pb-2 text-xs font-bold text-blue-900 --}}
+                <h3 class="section-heading">
 
-                    <x-lucide-user class="h-4 w-4 text-blue-600" />
+                    <x-lucide-user />
 
                     Contact Information
 
                 </h3>
 
-                <div class="grid grid-cols-2 gap-4 text-xs">
+                {{-- Legacy classes: grid grid-cols-2 gap-4 text-xs --}}
+                <div class="field-grid two-columns contact-grid">
 
                     <!-- Email -->
                     <div>
 
-                        <span class="flex items-center gap-1 text-[10px] font-bold uppercase text-gray-400">
+                        {{-- Legacy classes: flex items-center gap-1 text-[10px] font-bold uppercase text-gray-400 --}}
+                        <span class="field-label">
 
-                            <x-lucide-mail class="h-3 w-3 text-gray-400" />
+                            <x-lucide-mail />
 
                             Email
 
                         </span>
 
-                        <span class="break-all font-bold text-gray-800">
+                        {{-- Legacy classes: break-all font-bold text-gray-800 --}}
+                        <span class="field-value">
                             {{ $assessmentForm->email }}
                         </span>
 
@@ -128,15 +424,16 @@
                     <!-- Contact Number -->
                     <div>
 
-                        <span class="flex items-center gap-1 text-[10px] font-bold uppercase text-gray-400">
+                        {{-- Legacy classes: flex items-center gap-1 text-[10px] font-bold uppercase text-gray-400 --}}
+                        <span class="field-label">
 
-                            <x-lucide-phone class="h-3 w-3 text-gray-400" />
+                            <x-lucide-phone />
 
                             Contact Number
 
                         </span>
 
-                        <span class="font-bold text-gray-800">
+                        <span class="field-value">
 
                             @if ($assessmentForm->contact_num)
                                 {{ substr($assessmentForm->contact_num, 0, 4) }}
@@ -156,27 +453,28 @@
 
 
             <!-- Identity Details -->
-            <div>
+            <div class="detail-section">
 
-                <h3 class="mb-3 flex items-center gap-1.5 border-b border-gray-100 pb-2 text-xs font-bold text-blue-900">
+                <h3 class="section-heading">
 
-                    <x-lucide-id-card class="h-4 w-4 text-blue-600" />
+                    <x-lucide-id-card />
 
                     Identity Details
 
                 </h3>
 
 
-                <div class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+                {{-- Legacy classes: grid grid-cols-2 gap-x-4 gap-y-3 text-xs --}}
+                <div class="field-grid two-columns identity-grid">
 
                     <!-- Full Name -->
-                    <div class="col-span-2">
+                    <div class="full-width">
 
-                        <span class="block text-[10px] font-bold uppercase text-gray-400">
+                        <span class="field-label">
                             Full Name
                         </span>
 
-                        <span class="font-bold text-gray-800">
+                        <span class="field-value">
 
                             {{ $assessmentForm->last_name
                                 ? $assessmentForm->last_name . ','
@@ -192,34 +490,34 @@
                     </div>
 
                     <!-- student id -->
-                    <div class="col-span-2">
+                    <div class="full-width">
 
-                        <span class="flex items-center gap-1 text-[10px] font-bold uppercase text-gray-400">
+                        <span class="field-label">
 
-                            <x-lucide-hash class="h-3 w-3 text-gray-400" />
+                            <x-lucide-hash class="small-icon" />
 
                             Student ID
 
                         </span>
 
-                        <span class="font-bold text-gray-800">
+                        <span class="field-value">
                             {{ $assessmentForm->student_id }}
                         </span>
 
                     </div>
 
                     <!-- Address -->
-                    <div class="col-span-2">
+                    <div class="full-width">
 
-                        <span class="flex items-center gap-1 text-[10px] font-bold uppercase text-gray-400">
+                        <span class="field-label">
 
-                            <x-lucide-map-pin class="h-3 w-3 text-gray-400" />
+                            <x-lucide-map-pin class="small-icon" />
 
                             Address
 
                         </span>
 
-                        <span class="font-bold text-gray-800">
+                        <span class="field-value">
                             {{ $assessmentForm->address }}
                         </span>
 
@@ -227,13 +525,13 @@
 
 
                     <!-- Course -->
-                    <div class="col-span-2">
+                    <div class="full-width">
 
-                        <span class="block text-[10px] font-bold uppercase text-gray-400">
+                        <span class="field-label">
                             Course
                         </span>
 
-                        <span class="font-bold text-gray-800">
+                        <span class="field-value">
                             {{ $assessmentForm->course->course_desc ?? 'N/A' }}
                         </span>
 
@@ -245,37 +543,38 @@
 
 
             <!-- Assessment Details -->
-            <div>
+            <div class="detail-section">
 
-                <h3 class="mb-3 flex items-center gap-1.5 border-b border-gray-100 pb-2 text-xs font-bold text-blue-900">
+                <h3 class="section-heading">
 
-                    <x-lucide-receipt class="h-4 w-4 text-blue-600" />
+                    <x-lucide-receipt />
 
                     Assessment Details
 
                 </h3>
 
 
-                <div class="grid grid-cols-3 gap-x-4 gap-y-3 text-xs">
+                <div class="field-grid assessment-grid">
 
 
                     <!-- Enrolled Under -->
                     <div>
 
-                        <span class="mb-1 block text-[10px] font-bold uppercase text-gray-400">
+                        {{-- Legacy classes: mb-1 block text-[10px] font-bold uppercase text-gray-400 --}}
+                        <span class="field-label">
                             Enrolled Under
                         </span>
 
                         @php
                             $enrolledUnderClass = match ($assessmentForm->enrolled_under) {
-                                'Undergraduate' => 'bg-emerald-100 text-emerald-700 border border-emerald-200',
-                                'Graduate' => 'bg-blue-100 text-blue-700 border border-blue-200',
-                                'School of Law' => 'bg-amber-100 text-amber-700 border border-amber-200',
-                                default => 'bg-slate-100 text-slate-700 border border-slate-200',
+                                'Undergraduate' => 'status-green',
+                                'Graduate' => 'status-blue',
+                                'School of Law' => 'status-amber',
+                                default => 'status-neutral',
                             };
                         @endphp
 
-                        <span class="{{ $enrolledUnderClass }} inline-block rounded-full px-3 py-1 font-bold">
+                        <span class="status-pill {{ $enrolledUnderClass }}">
                             {{ $assessmentForm->enrolled_under ?? 'N/A' }}
                         </span>
 
@@ -285,20 +584,22 @@
                     <!-- Semester -->
                     <div>
 
-                        <span class="mb-1 block text-[10px] font-bold uppercase text-gray-400">
+                        {{-- Legacy classes: mb-1 block text-[10px] font-bold uppercase text-gray-400 --}}
+                        <span class="field-label">
                             Semester
                         </span>
 
                         @php
                             $semesterClass = match ($assessmentForm->semester) {
-                                'First Semester' => 'bg-emerald-100 text-emerald-700 border border-emerald-200',
-                                'Second Semester' => 'bg-blue-100 text-blue-700 border border-blue-200',
-                                'Summer' => 'bg-amber-100 text-amber-700 border border-amber-200',
-                                default => 'bg-slate-100 text-slate-700 border border-slate-200',
+                                'First Semester' => 'status-green',
+                                'Second Semester' => 'status-blue',
+                                'Summer' => 'status-amber',
+                                default => 'status-neutral',
                             };
                         @endphp
 
-                        <span class="{{ $semesterClass }} inline-block rounded-full px-3 py-1 font-bold">
+                        {{-- Legacy classes: inline-block rounded-full px-3 py-1 font-bold --}}
+                        <span class="status-pill {{ $semesterClass }}">
                             {{ $assessmentForm->semester ?? 'N/A' }}
                         </span>
 
@@ -308,11 +609,12 @@
                     <!-- School Year -->
                     <div>
 
-                        <span class="mb-1 block text-[10px] font-bold uppercase text-gray-400">
+                        {{-- Legacy classes: mb-1 block text-[10px] font-bold uppercase text-gray-400 --}}
+                        <span class="field-label">
                             School Year Last Attended
                         </span>
 
-                        <span class="inline-block rounded-full border border-slate-200 bg-slate-100 px-3 py-1 font-bold text-slate-700">
+                        <span class="status-pill status-neutral">
                             {{ $assessmentForm->sy_last_attended ?? 'N/A' }}
                         </span>
 
@@ -324,9 +626,9 @@
 
 
             <!-- Timestamp Footer -->
-            <div class="border-t border-gray-100 pt-2 text-center">
+            <div class="receipt-footer">
 
-                <p class="text-[11px] text-gray-400">
+                <p class="hint">
 
                     Submitted on:
 
