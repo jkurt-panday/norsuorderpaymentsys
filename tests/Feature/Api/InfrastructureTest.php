@@ -51,13 +51,29 @@ class InfrastructureTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_matching_origin_receives_cors_header(): void
+    public function test_frontend_origin_receives_cors_headers(): void
     {
-        $origin = config('app.url');
+        $origin = (string) config('app.frontend_url');
 
         $this->withHeaders(['Origin' => $origin])
             ->getJson('/api/v1/auth/user')
-            ->assertHeader('Access-Control-Allow-Origin', $origin);
+            ->assertHeader('Access-Control-Allow-Origin', $origin)
+            ->assertHeader('Access-Control-Allow-Credentials', 'true');
+    }
+
+    public function test_frontend_origin_preflight_receives_cors_headers(): void
+    {
+        $origin = (string) config('app.frontend_url');
+
+        $this->withHeaders([
+            'Origin' => $origin,
+            'Access-Control-Request-Method' => 'GET',
+            'Access-Control-Request-Headers' => 'Accept',
+        ])->options('/api/v1/public/assessmentform/options')
+            ->assertSuccessful()
+            ->assertHeader('Access-Control-Allow-Origin', $origin)
+            ->assertHeader('Access-Control-Allow-Credentials', 'true')
+            ->assertHeader('Access-Control-Allow-Methods');
     }
 
     public function test_unknown_origin_does_not_receive_cors_header(): void

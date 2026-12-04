@@ -16,10 +16,10 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => array_filter([
-        env('FRONTEND_URL'),
-        env('APP_URL'),
-    ]),
+    'allowed_origins' => array_values(array_unique(array_filter([
+        config('app.frontend_url'),
+        config('app.url'),
+    ]))),
 
     'allowed_origins_patterns' => [],
 
