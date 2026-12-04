@@ -122,7 +122,7 @@ class PublicAssessmentFormTest extends TestCase
         ]))->assertRedirect();
 
         $this->assertSame(1, Student::query()->count());
-        $this->assertDatabaseHas('assessments', [
+        $this->assertDatabaseHas('assessment_forms', [
             'student_id' => '202600001',
             'first_name' => 'Rexil',
             'last_name' => 'Abella',
@@ -136,6 +136,29 @@ class PublicAssessmentFormTest extends TestCase
             'student_number' => '202600001',
             'email' => 'student@example.com',
             'contact_num' => '09123456789',
+        ]);
+    }
+
+    public function test_assessment_updates_existing_student_primary_email(): void
+    {
+        Student::query()->create([
+            'student_number' => '202600001',
+            'email' => 'old@example.com',
+            'first_name' => 'Maria',
+            'last_name' => 'Reyes',
+        ]);
+
+        $this->post('/public/assessmentform', $this->validPayload([
+            'email' => 'new@example.com',
+        ]))->assertRedirect();
+
+        $this->assertDatabaseHas('students', [
+            'student_number' => '202600001',
+            'email' => 'new@example.com',
+        ]);
+        $this->assertDatabaseHas('assessment_forms', [
+            'student_id' => '202600001',
+            'email' => 'new@example.com',
         ]);
     }
 

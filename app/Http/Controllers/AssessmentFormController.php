@@ -58,14 +58,20 @@ class AssessmentFormController extends Controller
 
              // Keep the canonical student record linked to the submitted student number.
              // firstOrCreate avoids overwriting an existing student's profile data.
-              Student::canonicalFirstOrCreate([
-                  'student_number' => $validated['student_id'],
-                  'email' => $validated['email'],
-                  'first_name' => $validated['first_name'],
-                  'middle_name' => $validated['middle_name'] ?? null,
-                  'last_name' => $validated['last_name'],
-                  'contact_num' => $validated['contact_num'],
-              ]);
+              $student = Student::canonicalFirstOrCreate([
+                   'student_number' => $validated['student_id'],
+                   'email' => $validated['email'],
+                   'first_name' => $validated['first_name'],
+                   'middle_name' => $validated['middle_name'] ?? null,
+                   'last_name' => $validated['last_name'],
+                   'contact_num' => $validated['contact_num'],
+               ]);
+
+              // A valid email submitted through the form is the student's latest primary email.
+              if (filled($validated['email'])) {
+                  $student->update(['email' => trim((string) $validated['email'])]);
+              }
+
 
              // 1. Create the assessment record
              $assessment = AssessmentForm::query()->create([
