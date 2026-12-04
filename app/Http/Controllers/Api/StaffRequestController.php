@@ -127,9 +127,10 @@ class StaffRequestController extends Controller
             'filters' => $filters,
         ]);
 
-        GenerateStaffRequestsExport::dispatch($batch->id);
+        GenerateStaffRequestsExport::dispatchSync($batch->id);
+        $batch->refresh();
 
-        return response()->json(['message' => 'Staff request export queued.', 'data' => $this->exportPayload($batch)], 202);
+        return response()->json(['message' => 'Staff request export completed.', 'data' => $this->exportPayload($batch)]);
     }
 
     public function exportStatus(Request $request, ExportBatch $export): JsonResponse

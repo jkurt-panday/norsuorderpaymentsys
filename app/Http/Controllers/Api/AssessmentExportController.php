@@ -24,9 +24,10 @@ final class AssessmentExportController extends Controller
             'filters' => $filters,
         ]);
 
-        GenerateAssessmentExport::dispatch($batch->id);
+        GenerateAssessmentExport::dispatchSync($batch->id);
+        $batch->refresh();
 
-        return response()->json(['message' => 'Assessment export queued.', 'data' => $this->payload($batch)], 202);
+        return response()->json(['message' => 'Assessment export completed.', 'data' => $this->payload($batch)]);
     }
 
     public function show(Request $request, ExportBatch $export): JsonResponse

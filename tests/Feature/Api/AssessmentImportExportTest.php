@@ -21,9 +21,9 @@ class AssessmentImportExportTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_staff_can_export_assessments_queued(): void
+    public function test_staff_can_export_assessments_synchronously(): void
     {
-        Queue::fake();
+        Storage::fake('local');
         $staff = User::factory()->create(['role' => 'staff']);
         $course = Courses::factory()->create(['course_code' => 'BSIT']);
         AssessmentForm::factory()->create(['course_id' => $course->id, 'reference_number' => 'AS-2026-0001']);
@@ -32,21 +32,23 @@ class AssessmentImportExportTest extends TestCase
             'search' => 'AS-2026',
         ]);
 
-        $response->assertStatus(202)
-            ->assertJsonStructure(['message', 'data' => ['id', 'status', 'type']]);
+        $response->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonStructure(['message', 'data' => ['id', 'status', 'type', 'file_name']]);
     }
 
-    public function test_staff_can_export_all_assessments_without_filters_queued(): void
+    public function test_staff_can_export_all_assessments_synchronously(): void
     {
-        Queue::fake();
+        Storage::fake('local');
         $staff = User::factory()->create(['role' => 'staff']);
         $course = Courses::factory()->create(['course_code' => 'BSIT']);
         AssessmentForm::factory()->create(['course_id' => $course->id, 'reference_number' => 'AS-2026-0001']);
 
         $response = $this->actingAs($staff)->postJson('/api/v1/assessments/export', []);
 
-        $response->assertStatus(202)
-            ->assertJsonStructure(['message', 'data' => ['id', 'status', 'type']]);
+        $response->assertOk()
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonStructure(['message', 'data' => ['id', 'status', 'type', 'file_name']]);
     }
 
     public function test_staff_can_import_assessments_queued(): void
