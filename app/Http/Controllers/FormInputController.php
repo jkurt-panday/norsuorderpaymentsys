@@ -80,8 +80,15 @@ class FormInputController extends Controller
             $referenceNumber = $this->referenceNumberService->generate();
 
             // Resolve the student-tab fields to FK ids (best effort — never blocks submission).
-            $studentId = $this->resolveStudentId((string) ($validated['student_num'] ?? ''));
-            $academicTermId = $this->resolveAcademicTermId(
+             $studentId = $this->resolveStudentId((string) ($validated['student_num'] ?? ''));
+             if ($studentId !== null && filled($validated['email'])) {
+                 Student::query()->whereKey($studentId)->update([
+                     'email' => trim((string) $validated['email']),
+                 ]);
+             }
+
+             $academicTermId = $this->resolveAcademicTermId(
+
                 (string) ($validated['school_year'] ?? ''),
                 (string) ($validated['semester'] ?? ''),
             );

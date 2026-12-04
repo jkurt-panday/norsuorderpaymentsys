@@ -82,10 +82,15 @@ class PublicOpFormController extends Controller
                       'last_name' => $validated['lastname_or_agency'],
                       'contact_num' => $validated['contact_num'],
                   ]);
-                  $studentId = $student->id;
-              }
+                   $studentId = $student->id;
 
-             $formInput = FormInput::create([
+                   // A valid email submitted through the form is the student's latest primary email.
+                   if (filled($validated['email'])) {
+                       $student->update(['email' => trim((string) $validated['email'])]);
+                   }
+               }
+
+              $formInput = FormInput::create([
                 'reference_number'          => $referenceNumber,
                 'email'                     => $validated['email'],
                 'contact_num'               => $validated['contact_num'],
