@@ -710,8 +710,8 @@ class StaffRequestController extends Controller
 
         $actor = $request->user();
 
-        // Dispatch to queue for async processing (avoids 15s timeout)
-        SendOrderOfPaymentEmail::dispatch(
+        // Send during this request so this endpoint does not require a queue worker.
+        SendOrderOfPaymentEmail::dispatchSync(
             $formInput->id,
             $validated['subject'] ?? null,
             $validated['recipient_name'] ?? null,
@@ -720,7 +720,7 @@ class StaffRequestController extends Controller
         );
 
         return response()->json([
-            'message' => 'Order of Payment email queued for sending.',
+            'message' => 'Order of Payment email sent successfully.',
         ]);
     }
 

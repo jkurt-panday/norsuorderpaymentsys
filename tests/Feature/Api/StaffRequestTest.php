@@ -13,6 +13,9 @@ use App\Models\Student;
 use App\Models\UACS;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Spatie\LaravelPdf\Facades\Pdf;
+use App\Mail\OrderOfPaymentMail;
 use Tests\TestCase;
 
 class StaffRequestTest extends TestCase
@@ -492,6 +495,28 @@ class StaffRequestTest extends TestCase
             ->assertJsonPath('message', 'Academic term assigned to this Order of Payment.');
 
         $this->assertDatabaseHas('form_inputs', ['id' => $formInput->id, 'academic_term' => $academicTerm->id]);
+    }
+
+    // ── Email ─────────────────────────────────────────────────────────────────
+
+    public function test_single_email_sends_synchronously_without_queue_worker(): void
+    {
+        Pdf::fake();
+        Mail::fake();
+
+        $formInput = $this->makeFormInput(['email' => 'single@example.com']);
+        $this->processFormInput($formInput);
+
+        $response = $this->actingAs($this->staffUser())
+            ->postJson("/api/v1/staff/requests/{$formInput->id}/email-op", [
+                'subject' => 'Your Order of Payment',
+                'recipient_name' => 'Test Payor',
+                'note' => 'Please pay at the cashier.',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('message', 'Order of Payment email sent successfully.');
+        Mail::assertSent(OrderOfPaymentMail::class, fn (OrderOfPaymentMail $mail): bool => $mail->hasTo('single@example.com'));
     }
 
     // ── Bulk email ────────────────────────────────────────────────────────────
